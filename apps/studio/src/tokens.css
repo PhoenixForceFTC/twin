@@ -1,0 +1,59 @@
+/* 10100 Labs — generated from tokens.json */
+:root,
+[data-theme="paper"] {
+  --surface: #f2efe8; /* Page ground. Warm off-white in Paper, near-black in Ink. */
+  --surface-2: #e8e4db; /* Photo slots, table hover, quiet fills. Never for cards with shadows. */
+  --ink: #111110; /* Text, the mark, hairline rules on surface. 16.4:1 on surface. */
+  --ink-2: #3a3935; /* Secondary text on surface. 10.1:1 (Paper), 11.6:1 (Ink). */
+  --ink-muted: #6b6860; /* Mono labels and captions on surface. 4.9:1 (Paper), 5.3:1 (Ink). Never smaller than 11px. */
+  --rule: #cfcac0; /* Table and list hairlines. Non-text. */
+  --signal: #ff4f00; /* Live state only: the one running, selected or urgent thing per view. Ink text on it: 5.7:1. Never as text on Paper surface. */
+  --signal-text: #b83800; /* Orange text: margin notes, corrections. 5.1:1 on Paper surface, 5.7:1 on Ink surface. */
+  --on-signal: #111110; /* Text and icons placed on a signal fill. */
+  --brand-paper: #f2efe8; /* Fixed brand colour for print and merch. Does not change with theme. */
+  --brand-ink: #111110; /* Fixed brand colour for print and merch. */
+  --brand-signal: #ff4f00; /* Fixed signal orange for print, stickers, woven tabs. */
+}
+[data-theme="ink"] {
+  --surface: #111110;
+  --surface-2: #1c1c1a;
+  --ink: #f2efe8;
+  --ink-2: #c9c4ba;
+  --ink-muted: #8a877f;
+  --rule: #3a3935;
+  --signal: #ff4f00;
+  --signal-text: #ff4f00;
+  --on-signal: #111110;
+}
+:root {
+  --space-1: 4px; /* g: the logo gap (x/4 at a 16px module). Icon-to-label. */
+  --space-2: 8px; /* Tight stacks, chip padding. */
+  --space-3: 12px; /* Row padding in tables and lists. */
+  --space-4: 16px; /* x: one module. Default gap. */
+  --space-5: 20px; /* Pitch, 1.25x: module plus gap. Bit-tag rhythm. */
+  --space-6: 24px; /* Grid gutter. */
+  --space-8: 32px; /* Block padding. */
+  --space-12: 48px; /* 3x: page margin on desktop. */
+  --space-16: 64px; /* Between related sections. */
+  --space-24: 96px; /* Between page sections. */
+  --space-32: 128px; /* Hero breathing room. */
+  --radius-0: 0px; /* Everything. The system is square: no rounded cards, buttons or chips. */
+  --module-x: 16px; /* x: module width. A one is x × 3x, a zero x × x. */
+  --module-gap: 4px; /* x/4 between modules. */
+  --module-pitch: 20px; /* 1.25x, module plus gap. */
+  --stroke-hairline: 1px; /* Rules, table lines, outlines. */
+  --stroke-icon: 2px; /* Icons on the 24px grid, square caps. */
+  --font-sans: "Manrope Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --text-display: 800 120px / 0.88 var(--font-sans); /* Product names, one per page. */
+  --text-h1: 600 64px / 1 var(--font-sans); /* Page titles. */
+  --text-h2: 600 40px / 1.05 var(--font-sans); /* Section titles. */
+  --text-h3: 600 24px / 1.2 var(--font-sans); /* Sub-sections, card titles. */
+  --text-lead: 400 24px / 1.3 var(--font-sans); /* First paragraph of a page. */
+  --text-body: 400 17px / 1.5 var(--font-sans); /* Running text. Max 68 characters a line. */
+  --text-small: 400 14px / 1.45 var(--font-sans); /* Captions and dense tables. */
+  --text-label:
+    500 11px / 1.45 var(--font-mono); /* Uppercase mono labels: codes, metadata, nav. Set text-transform: uppercase. */
+  --text-data:
+    400 13px / 1.5 var(--font-mono); /* Anything with a unit: values, code, dates, coordinates. */
+}
