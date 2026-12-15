@@ -10,7 +10,9 @@ Next, compare matched straight, braking, strafe and rotation traces from a measu
 
 ## Phase 02 · Robot Builder and GLB importing
 
-Extend the v1 drivetrain schema with the first builder. Validate units, axes, component locations and wheel geometry. Load GLB visuals separately from the simulation envelope and record source licenses.
+Implemented a versioned robot definition, static GLB and embedded glTF importer, shared Build and Simulate viewport, transform editing, drivetrain mapping, validation, IndexedDB library and portable robot packages. Atlas is the original reference assembly.
+
+Next, verify an authorized real FTC assembly against measured wheel centers, scale and axle directions. DAISY remains untested. Evaluate larger assemblies, texture budgets and worker-based decoding before widening import support. Native CAD conversion, Onshape integration and cloud libraries remain outside this release.
 
 ## Phase 03 · Physics, telemetry and replay
 

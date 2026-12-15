@@ -74,6 +74,7 @@ export const panels = [
 export type Panel = (typeof panels)[number]
 type Status = 'Ready' | 'Running' | 'Paused'
 interface Workspace {
+  building: boolean
   selected: Part
   status: Status
   snapshot: State
@@ -111,7 +112,15 @@ interface Workspace {
   ink: boolean
   controls: boolean
 }
+function storedTheme() {
+  try {
+    return globalThis.localStorage?.getItem('twin.theme') === 'ink'
+  } catch {
+    return false
+  }
+}
 export const useStudio = create<Workspace>(() => ({
+  building: false,
   device: null,
   unavailable: false,
   armed: false,
@@ -146,7 +155,7 @@ export const useStudio = create<Workspace>(() => ({
   explorer: true,
   inspector: true,
   telemetry: true,
-  ink: localStorage.getItem('twin.theme') === 'ink',
+  ink: storedTheme(),
   controls: true,
 }))
 export const update = useStudio.setState
@@ -297,7 +306,7 @@ function disconnect() {
   }
 }
 function poll() {
-  if (!focused) return
+  if (!focused || useStudio.getState().building) return
   let next: Device | null = null
   try {
     unavailable = !navigator.getGamepads
@@ -374,6 +383,11 @@ export function connect() {
       return
     if (key === ' ') e.preventDefault()
     if (e.repeat) return
+    if (useStudio.getState().building) {
+      if (key === 'f') camera('focus')
+      if (key === 'home') camera('home')
+      return
+    }
     if (key === 'i') zeroIMU()
     if (key === 'v') update({ field: !useStudio.getState().field })
     if (!scenario && ['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) {

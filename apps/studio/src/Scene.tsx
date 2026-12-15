@@ -1,3 +1,7 @@
+import { Bench, Imported } from './Assembly'
+import { current, useBuild } from './builder'
+import { layout } from './spatial'
+import { pivot, validateConfig } from '@twin/core'
 import { FieldLayers, RobotLayers } from './Diagnostics'
 import { Grid, OrbitControls } from '@react-three/drei'
 import { Canvas, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
@@ -110,8 +114,20 @@ function Field() {
   )
 }
 function Robot() {
-  const part = useStudio((s) => (s.clean ? null : s.selected))
-  const size = useStudio((s) => s.size)
+  const build = useStudio((s) => s.building)
+  const { doc, model } = useBuild((s) => (build ? s : s.active))
+  const part = useStudio((s) => (s.clean || build ? null : s.selected))
+  const active = useStudio((s) => s.size)
+  const size = useMemo(() => {
+    if (build) {
+      try {
+        return validateConfig(doc.config)
+      } catch {
+        return active
+      }
+    }
+    return active
+  }, [build, active, doc.config])
   const invalidate = useThree((s) => s.invalidate)
   useEffect(
     () =>
@@ -141,10 +157,19 @@ function Robot() {
   useFrame(({ invalidate }) => {
     if (!ref.current) return
     const { pose, angles } = sim.sample()
-    ref.current.position.set(pose.x, 0, -pose.y)
-    ref.current.rotation.y = pose.heading
+    ref.current.position.set(build ? 0 : pose.x, 0, build ? 0 : -pose.y)
+    ref.current.rotation.y = build ? 0 : pose.heading
     wheels.current.forEach((w, i) => {
-      if (w) w.rotation.x = -(angles[i] ?? 0)
+      if (w) {
+        const id = wheelIds[i]
+        if (model && id) {
+          const [x, y, z] = doc.wheels[id].axis
+          w.quaternion.setFromAxisAngle(
+            spinAxis.set(x, z, -y).normalize(),
+            build ? 0 : -(angles[i] ?? 0),
+          )
+        } else w.rotation.x = build ? 0 : -(angles[i] ?? 0)
+      }
     })
     if (sim.running && sim.state.rates.some((rate) => rate !== 0)) invalidate()
   })
@@ -153,17 +178,25 @@ function Robot() {
   )
   const { width, length, height } = size
   return (
-    <group ref={ref} onClick={pick('robot')}>
+    <group ref={ref} onClick={model ? undefined : pick('robot')}>
       <Shadow width={width * 1.5} length={length * 1.5} opacity={0.93} y={0.002} />
-      <mesh geometry={frame} onClick={pick(part === 'robot' ? 'chassis' : 'robot')}>
-        <meshStandardMaterial vertexColors roughness={0.5} metalness={0.2} />
-      </mesh>
+      {build && <Bench doc={doc} />}
+      {model ? (
+        <Imported model={model} doc={doc} build={build} />
+      ) : (
+        <mesh geometry={frame} onClick={pick(part === 'robot' ? 'chassis' : 'robot')}>
+          <meshStandardMaterial vertexColors roughness={0.5} metalness={0.2} />
+        </mesh>
+      )}
       {wheelIds.map((id, i) => {
-        const p = offset(id, size)
+        if (model && (!doc.fallback || Object.values(doc.edits).some((e) => e.role === id)))
+          return null
+        const [x, y, z] = pivot(doc, id)
+        const p = model ? { x, y } : offset(id, size)
         return (
           <group key={id} position={[p.x, 0, -p.y]}>
             <mesh
-              position-y={size.radius}
+              position-y={model ? z : size.radius}
               scale={[1, size.radius / RADIUS, size.radius / RADIUS]}
               ref={(m) => {
                 wheels.current[i] = m
@@ -198,12 +231,14 @@ function Robot() {
     </group>
   )
 }
+const spinAxis = new Vector3()
 const direction = new Vector3(0.57, 0.85, 1).normalize()
 const fov = 36
 const tangent = Math.tan((fov * Math.PI) / 360)
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function CameraRig() {
+  const building = useStudio((s) => s.building)
   const ortho = useStudio((s) => s.orthographic)
   const request = useStudio((s) => s.camera)
   const { width, height } = useThree((s) => s.size)
@@ -264,7 +299,21 @@ function CameraRig() {
     const target = orbit.target.clone()
     const ray = camera.position.clone().sub(target)
     let distance = ortho ? height / (2 * tangent * camera.zoom) : ray.length()
-    if (action === 'home' || action === 'top') {
+    if (building && (action === 'home' || action === 'focus' || action === 'top')) {
+      const { model, doc, selected } = current()
+      const scene = model ? layout(model, doc) : null
+      const box = action === 'focus' ? (scene?.parts.get(selected)?.box ?? scene?.box) : scene?.box
+      if (box && !box.isEmpty()) {
+        box.getCenter(target)
+        distance =
+          Math.max(...box.getSize(new Vector3()).toArray()) * 2.85 * Math.max(1, height / width)
+      } else {
+        target.set(0, 0.08, 0)
+        distance = 1.32
+      }
+      if (action === 'home') ray.copy(direction)
+      if (action === 'top') ray.set(0, 1, 0.00001)
+    } else if (action === 'home' || action === 'top') {
       target.set(0, 0, 0)
       if (action === 'home' && !ortho) target.set(-0.035, 0, 0.41)
       ray.copy(action === 'home' ? direction : new Vector3(0, 1, 0.00001))
@@ -281,7 +330,9 @@ function CameraRig() {
         target.set(x, sim.size.height / 2, -y)
         distance = Math.max(sim.size.length, sim.size.width) * 2.85
         if (isWheel(part)) {
-          const p = offset(part, sim.size)
+          const { doc, model } = current().active
+          const [px, py] = pivot(doc, part)
+          const p = model ? { x: px, y: py } : offset(part, sim.size)
           target.add(new Vector3(p.x, 0, -p.y).applyAxisAngle(new Vector3(0, 1, 0), heading))
           // Approach the outside hub so the chassis cannot hide the selected wheel.
           ray.set(Math.sign(p.x), 0.55, 0.35).applyAxisAngle(new Vector3(0, 1, 0), heading)
@@ -289,8 +340,13 @@ function CameraRig() {
         }
       }
     } else distance *= action === 'in' ? 0.75 : 1 / 0.75
-    distance = Math.min(18, Math.max(0.32, distance))
-    const position = ray.setLength(ortho ? 7 : distance).add(target)
+    distance = Math.min(building ? 5000 : 18, Math.max(building ? 0.06 : 0.32, distance))
+    camera.far = building ? 15000 : 100
+    camera.near = building ? 0.002 : 0.01
+    camera.updateProjectionMatrix()
+    const position = ray
+      .setLength(ortho ? (building ? Math.max(7, distance) : 7) : distance)
+      .add(target)
     const zoom = ortho ? height / (2 * distance * tangent) : 1
     if (reduced()) {
       move.current = null
@@ -303,7 +359,7 @@ function CameraRig() {
       camera.updateMatrixWorld()
     } else move.current = { position, target, zoom }
     invalidate()
-  }, [request, camera, height, width, invalidate, ortho, home])
+  }, [request, camera, height, width, invalidate, ortho, home, building])
   useFrame(({ invalidate }, dt) => {
     const next = move.current,
       orbit = controls.current
@@ -342,10 +398,10 @@ function CameraRig() {
       makeDefault
       enableDamping={!reduced()}
       dampingFactor={0.16}
-      minDistance={0.32}
-      maxDistance={18}
-      minZoom={height / (36 * tangent)}
-      maxZoom={height / (0.64 * tangent)}
+      minDistance={building ? 0.06 : 0.32}
+      maxDistance={building ? 5000 : 18}
+      minZoom={height / ((building ? 10000 : 36) * tangent)}
+      maxZoom={height / ((building ? 0.12 : 0.64) * tangent)}
       maxPolarAngle={Math.PI / 2 - 0.07}
       onChange={(e) => {
         if (e) orbitTarget.copy(e.target.target)
@@ -374,6 +430,7 @@ function Orientation() {
 }
 
 function World() {
+  const build = useStudio((s) => s.building)
   const grid = useStudio((s) => s.grid)
   const clean = useStudio((s) => s.clean)
   const axes = useStudio((s) => s.axes && !s.clean)
@@ -386,11 +443,11 @@ function World() {
       <directionalLight position={[-3, 2, -4]} intensity={0.85} color="#cadbff" />
       {grid && (
         <Grid
-          position-y={-0.065}
+          position-y={build ? -0.001 : -0.065}
           args={[50, 50]}
-          cellSize={FIELD / 12}
+          cellSize={build ? 0.05 : FIELD / 12}
           cellColor="#343330"
-          sectionSize={FIELD / 6}
+          sectionSize={build ? 0.25 : FIELD / 6}
           sectionColor="#45433f"
           sectionThickness={1.1}
           fadeDistance={15}
@@ -407,8 +464,8 @@ function World() {
           ))}
         </group>
       )}
-      <Field />
-      {!clean && <FieldLayers />}
+      {!build && <Field />}
+      {!build && !clean && <FieldLayers />}
       <Robot />
     </>
   )

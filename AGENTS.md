@@ -30,3 +30,10 @@ TWIN helps robotics teams build, run and inspect a virtual robot before committi
 - Use the root commands in [README.md](README.md). Add focused Vitest cases for model changes and Playwright scenarios for interactions. Test transforms, saturation, pause, reset, reproducibility and boundaries when touching integration. Keep failure cases as regressions.
 - Run type checking, lint, unit tests and production build for code changes. For UI changes run browser tests and inspect 1280 × 800 and 1440 × 900 screenshots. Report skipped checks and any limitations.
 - Update README for commands and gestures, architecture for contracts and assumptions, roadmap for scope, and [third-party notices](THIRD_PARTY.md) for new assets. Record provenance and redistribution terms before including assets.
+
+## Robot Builder
+
+- Keep v2 definitions serializable in Core. Preserve the v1 drive contract. Validate before saving, applying or restoring. Map hardware slots into wheel order only at the simulation boundary. Test v1 migration and compare all six scenarios tick by tick.
+- Keep imported source bytes and bind matrices immutable. Edit draft data, render a clone and retain references by asset digest and node ID. Test nonuniform parents, pivot rotation, normalization, hidden groups and failed imports. Keep visual measurements advisory.
+- Never resolve asset-provided network paths. Bound resource use before decoding, verify the asset and node table on restore, and release obsolete geometry and materials. Preserve the active project on errors or cancellation.
+- Test import through drive, reload and transfer in a fresh browser context. Check repeated deletion and GPU buffer counts. Regenerate only original fixtures. Document rights before adding any team CAD.

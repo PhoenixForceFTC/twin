@@ -1,3 +1,4 @@
+import { Guide, BuilderInspector, AssemblyExplorer } from './BuilderPanels'
 import '@fontsource-variable/manrope'
 import '@fontsource-variable/jetbrains-mono'
 import './tokens.css'
@@ -12,6 +13,7 @@ import s from './Studio.module.css'
 
 function Studio() {
   useEffect(connect, [])
+  const build = useStudio((s) => s.building)
   const ink = useStudio((s) => s.ink)
   const left = useStudio((s) => s.explorer),
     right = useStudio((s) => s.inspector)
@@ -19,11 +21,11 @@ function Studio() {
     <div className={s.studio} data-theme={ink ? 'ink' : 'paper'}>
       <Toolbar />
       <div className={s.workspace}>
-        {left && <Explorer />}
+        {left && (build ? <AssemblyExplorer /> : <Explorer />)}
         <Viewport />
-        {right && <Inspector />}
+        {right && (build ? <BuilderInspector /> : <Inspector />)}
       </div>
-      <Telemetry />
+      {build ? <Guide /> : <Telemetry />}
     </div>
   )
 }

@@ -1,0 +1,401 @@
+.modes,
+.commands,
+.tabs,
+.actions,
+.guide,
+.guide nav,
+.row,
+.gizmos,
+.pair,
+.node,
+.search,
+.library > div,
+.right label,
+.right strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.modes,
+.gizmos {
+  border: 1px solid var(--rule);
+  gap: 0;
+}
+.commands,
+.gizmos {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.gizmos {
+  bottom: 58px;
+  z-index: 3;
+  background: var(--surface);
+  padding: 3px;
+  text-transform: capitalize;
+}
+.modes button,
+.commands button,
+.guide button,
+.gizmos button,
+.left button,
+.right button {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 10px;
+  min-height: 31px;
+  gap: 6px;
+  white-space: nowrap;
+}
+.gizmos button {
+  text-transform: capitalize;
+}
+.commands button:nth-child(n + 3),
+.actions button,
+.right section button,
+.left section > button,
+.guide div button {
+  border: 1px solid var(--rule);
+}
+.modes button[aria-pressed="true"],
+.gizmos button[aria-pressed="true"],
+.right button[aria-pressed="true"],
+.primary,
+.primary:hover,
+.left .actions button:first-child {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+}
+.commands button:disabled,
+.right button:disabled,
+.guide button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.left,
+.right {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: clamp(242px, 19.5vw, 320px);
+  font-size: 13px;
+  border-right: 1px solid var(--rule);
+  min-height: 0;
+}
+.right {
+  width: clamp(300px, 23vw, 360px);
+  border: 0;
+  border-left: 1px solid var(--rule);
+}
+.left section,
+.right section {
+  padding: 16px;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.left p,
+.right p {
+  margin: 8px 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.left strong,
+.right strong {
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.right strong {
+  margin-bottom: 8px;
+}
+.left small,
+.right small,
+.guide small,
+.guide div {
+  font: var(--text-label);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.left small,
+.guide small {
+  text-transform: uppercase;
+}
+.scroll,
+.tree,
+.library {
+  min-height: 0;
+  overflow: auto;
+}
+.left .tabs {
+  height: 43px;
+  border-bottom: 1px solid var(--rule);
+  gap: 0;
+  flex: none;
+}
+.tabs button {
+  height: 100%;
+  flex: 1;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+.tabs button[aria-pressed="true"],
+.guide button[aria-pressed="true"] {
+  color: var(--ink);
+  box-shadow: inset 0 -3px var(--ink);
+}
+.left .actions {
+  padding: 12px;
+  gap: 5px;
+}
+.actions button {
+  flex: 1;
+  padding: 0 5px;
+}
+.actions button:last-child {
+  flex: 0 0 32px;
+}
+.left .root {
+  justify-content: start;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-inline: 16px;
+  min-height: 36px;
+}
+.root[aria-pressed="true"],
+.node[data-selected="true"] {
+  box-shadow: inset 3px 0 var(--ink);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 650;
+}
+.search {
+  padding: 8px 10px;
+}
+.search button,
+.node button {
+  padding: 0;
+  min-width: 24px;
+  min-height: 26px;
+}
+.left input,
+.right input:not([type="checkbox"]),
+.right select {
+  font: var(--text-data);
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  min-width: 0;
+  padding: 3px 6px;
+  height: 28px;
+  flex: 1;
+  color: var(--ink);
+}
+.left input {
+  font: inherit;
+}
+.node {
+  gap: 3px;
+  height: 30px;
+  padding-right: 7px;
+}
+.node > svg {
+  margin: 0 5px;
+  width: 14px;
+}
+.node button[title]:nth-child(2) {
+  flex: 1;
+  justify-content: space-between;
+  min-width: 0;
+  font-weight: inherit;
+}
+.node button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.node button:last-child {
+  color: var(--ink-muted);
+}
+.node svg {
+  width: 14px;
+}
+.left .roles {
+  margin-top: auto;
+  border-top: 1px solid var(--rule);
+  border-bottom: 0;
+  padding: 14px 16px;
+  overflow: auto;
+}
+.left .roles button {
+  width: 100%;
+  padding: 0;
+  justify-content: space-between;
+  border: 0;
+  min-height: 26px;
+}
+.left .library > div {
+  border-bottom: 1px solid var(--rule);
+  padding: 6px 0;
+}
+.library button:first-child {
+  flex: 1;
+  flex-direction: column;
+  align-items: start;
+  white-space: normal;
+  text-align: left;
+  padding: 8px 0;
+  min-width: 0;
+}
+.library small {
+  max-width: 100%;
+}
+.right label {
+  margin: 6px 0;
+  justify-content: space-between;
+  gap: 8px;
+}
+.right input:not([type="checkbox"]),
+.right select {
+  max-width: 55%;
+}
+.right input[type="number"] {
+  appearance: textfield;
+  max-width: 95px;
+  text-align: right;
+  margin-left: auto;
+}
+.right input[type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+}
+.right label small {
+  min-width: 32px;
+}
+.right label:has(input[type="checkbox"]) {
+  justify-content: start;
+  min-height: 30px;
+}
+.right .xyz {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 16px 0;
+}
+.xyz h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.xyz label {
+  margin: 0;
+  gap: 3px;
+  font: var(--text-label);
+}
+.xyz input[type="number"] {
+  width: 100%;
+  padding: 2px 3px;
+}
+.right section > button {
+  width: 100%;
+  margin: 5px 0;
+}
+.row {
+  margin-top: 10px;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.row button {
+  flex: 1;
+  padding: 0 5px;
+}
+.right .size {
+  font: var(--text-data);
+  margin-bottom: 12px;
+  color: var(--ink);
+}
+.right h3:not(:first-child),
+.right .size:not(:first-child) {
+  margin-top: 16px;
+}
+.attach {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.pair {
+  justify-content: space-between;
+  min-height: 26px;
+}
+.right [role="alert"],
+.guide [role="alert"] {
+  color: var(--signal-text);
+}
+.guide {
+  border-top: 1px solid var(--rule);
+  padding: 0 18px 0 8px;
+  min-height: 60px;
+  gap: 20px;
+}
+.guide nav {
+  align-self: stretch;
+  gap: 0;
+}
+.guide nav button {
+  height: 100%;
+  padding: 0 15px;
+  font-size: 13px;
+}
+.guide nav [aria-pressed="true"] {
+  background: var(--surface-2);
+}
+.guide div {
+  margin-left: auto;
+  text-align: right;
+  max-height: 58px;
+  overflow: auto;
+}
+.guide .primary {
+  height: 36px;
+  min-width: 146px;
+}
+@media (max-width: 1120px) {
+  .commands {
+    gap: 0;
+  }
+  .commands button {
+    padding: 0 7px;
+  }
+  .commands button svg,
+  .guide nav small {
+    display: none;
+  }
+  .left {
+    width: 230px;
+  }
+  .right {
+    width: 280px;
+  }
+  .gizmos button {
+    padding: 0 6px;
+  }
+  .guide nav button {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 950px) {
+  .commands {
+    position: static;
+    transform: none;
+  }
+  .commands button:nth-child(-n + 2) svg {
+    display: block;
+  }
+  .guide {
+    gap: 6px;
+  }
+}
+.right .xyz input[type="number"] {
+  font-size: 11px;
+}
+.right .xyz input:focus {
+  font-size: 12px;
+}

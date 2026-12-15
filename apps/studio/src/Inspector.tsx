@@ -1,3 +1,5 @@
+import { pivot } from '@twin/core'
+import { useBuild } from './builder'
 import { FIELD, LIMITS, WALL_HEIGHT, type Dimensions } from '@twin/core'
 import { Box, CircleDot, Component, Grid2X2, PanelTop, SlidersHorizontal } from 'lucide-react'
 import { useState } from 'react'
@@ -95,7 +97,9 @@ export function Inspector() {
           ? PanelTop
           : Box
   const { pose, velocity, input } = state
-  const p = wheel ? offset(part, size) : { x: 0, y: 0 }
+  const imported = useBuild((s) => (s.active.model ? s.active.doc : null))
+  const center = wheel && imported ? pivot({ ...imported, config: size }, part) : null
+  const p = center ? { x: center[0], y: center[1] } : wheel ? offset(part, size) : { x: 0, y: 0 }
   const c = Math.cos(pose.heading),
     sin = Math.sin(pose.heading)
   const dx = p.x * c - p.y * sin,
@@ -146,7 +150,7 @@ export function Inspector() {
           <Value label="Heading" value={field ? 0 : degrees(pose.heading) % 360} unit="°" d={2} />
         </section>
         <section>
-          <h3>Dimensions</h3>
+          <h3>{imported && !field ? 'Simulation envelope' : 'Dimensions'}</h3>
           {(['width', 'length', 'height'] as const).map((name) =>
             part === 'robot' ? (
               <Dimension key={name} name={name} size={size} />

@@ -9,3 +9,7 @@ Studio constructs the field, markings, chassis, rollers, and contact shading loc
 | Interface icons | [Lucide](https://github.com/lucide-icons/lucide), via lucide-react | [ISC and included MIT notices](apps/studio/public/licenses/lucide.txt) |
 
 The original project [MIT license](LICENSE) applies to TWIN code. Dependencies retain their respective licenses. Update the bundled notices when replacing these assets.
+
+## Phase 02 fixtures
+
+The [generator](apps/studio/fixtures/generate.ts) builds the Atlas reference assembly, its test variants and the chassis from original TWIN geometry. The [example files](apps/studio/public/examples) and deliberately invalid import samples are distributed under the repository MIT license. The blue spine is an orientation aid. No DAISY or vendor CAD is included. User-supplied assets retain their own licensing terms. Source and license fields travel with the robot definition and are supplied by the user.

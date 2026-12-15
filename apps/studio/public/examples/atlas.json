@@ -1,0 +1,200 @@
+{
+  "version": 2,
+  "id": "atlas",
+  "config": {
+    "version": 1,
+    "name": "Atlas",
+    "width": 0.45,
+    "length": 0.45,
+    "height": 0.156,
+    "mass": 12,
+    "radius": 0.05,
+    "track": 0.386,
+    "wheelbase": 0.32,
+    "maxLinear": 1.8,
+    "maxTurn": 3.141592653589793,
+    "motorSpeed": 360,
+    "ticks": 28,
+    "ratio": 10,
+    "accel": 4,
+    "decel": 6,
+    "response": 0.08,
+    "coast": 0.65,
+    "zeroPower": "brake",
+    "motors": {
+      "fl": {
+        "name": "frontLeft",
+        "direction": 1
+      },
+      "fr": {
+        "name": "frontRight",
+        "direction": 1
+      },
+      "rl": {
+        "name": "rearLeft",
+        "direction": 1
+      },
+      "rr": {
+        "name": "rearRight",
+        "direction": 1
+      }
+    }
+  },
+  "asset": {
+    "id": "eac08ce2225cc947d82254f23e4706d2919de1e0f41affdc887d2ee44101166e",
+    "name": "atlas.glb",
+    "source": "10100 Labs · Original TWIN fixture",
+    "license": "MIT",
+    "nodes": [
+      {
+        "id": "n0",
+        "parent": null,
+        "label": "Atlas",
+        "mesh": false
+      },
+      {
+        "id": "n1",
+        "parent": "n0",
+        "label": "Frame",
+        "mesh": false
+      },
+      {
+        "id": "n2",
+        "parent": "n1",
+        "label": "Chassis",
+        "mesh": true
+      },
+      {
+        "id": "n3",
+        "parent": "n1",
+        "label": "Spine",
+        "mesh": true
+      },
+      {
+        "id": "n4",
+        "parent": "n0",
+        "label": "Drive",
+        "mesh": false
+      },
+      {
+        "id": "n5",
+        "parent": "n4",
+        "label": "Hub_FL",
+        "mesh": false
+      },
+      {
+        "id": "n6",
+        "parent": "n5",
+        "label": "Rollers_FL",
+        "mesh": true
+      },
+      {
+        "id": "n7",
+        "parent": "n4",
+        "label": "Hub_FR",
+        "mesh": false
+      },
+      {
+        "id": "n8",
+        "parent": "n7",
+        "label": "Rollers_FR",
+        "mesh": true
+      },
+      {
+        "id": "n9",
+        "parent": "n4",
+        "label": "Hub_RL",
+        "mesh": false
+      },
+      {
+        "id": "n10",
+        "parent": "n9",
+        "label": "Rollers_RL",
+        "mesh": true
+      },
+      {
+        "id": "n11",
+        "parent": "n4",
+        "label": "Hub_RR",
+        "mesh": false
+      },
+      {
+        "id": "n12",
+        "parent": "n11",
+        "label": "Rollers_RR",
+        "mesh": true
+      }
+    ]
+  },
+  "alignment": {
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "rotation": [
+      0,
+      0,
+      0
+    ],
+    "scale": 1
+  },
+  "edits": {
+    "n1": {
+      "role": "chassis"
+    },
+    "n5": {
+      "role": "fl"
+    },
+    "n7": {
+      "role": "fr"
+    },
+    "n9": {
+      "role": "rl"
+    },
+    "n11": {
+      "role": "rr"
+    }
+  },
+  "wheels": {
+    "fl": {
+      "motor": "fl",
+      "pivot": null,
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "fr": {
+      "motor": "fr",
+      "pivot": null,
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "rl": {
+      "motor": "rl",
+      "pivot": null,
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "rr": {
+      "motor": "rr",
+      "pivot": null,
+      "axis": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "fallback": true,
+  "attachments": [],
+  "collision": "footprint"
+}

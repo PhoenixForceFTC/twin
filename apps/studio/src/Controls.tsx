@@ -1,3 +1,5 @@
+import { Modes, Commands, Tools } from './BuilderPanels'
+import { useBuild } from './builder'
 import { SPEEDS, type Speed } from '@twin/core'
 import {
   Axis3d,
@@ -97,6 +99,8 @@ export function Transport() {
   )
 }
 export function Toolbar() {
+  const build = useStudio((s) => s.building)
+  const dirty = useBuild((s) => s.dirty)
   const status = useStudio((s) => s.status)
   const left = useStudio((s) => s.explorer),
     right = useStudio((s) => s.inspector)
@@ -113,12 +117,12 @@ export function Toolbar() {
           TWIN
         </strong>
         <span className={s.divider} />
-        <span>FTC Sandbox</span>
+        <Modes />
       </div>
-      <Transport />
+      {build ? <Commands /> : <Transport />}
       <div className={s.tools}>
         <span className={s.status} data-status={status} role="status">
-          {status}
+          {build ? (dirty ? 'Edited' : 'Draft') : status}
         </span>
         <span className={s.divider} />
         <IconButton
@@ -272,12 +276,14 @@ function LayerSwitch({ name }: { name: Layer }) {
   )
 }
 export function Viewport() {
+  const build = useStudio((s) => s.building)
   const ortho = useStudio((s) => s.orthographic),
     axes = useStudio((s) => s.axes),
     grid = useStudio((s) => s.grid)
   return (
     <main data-theme="ink" className={s.viewport} aria-label="3D field">
       <Scene />
+      {build && <Tools />}
       <div className={s.viewtools}>
         <label className={s.select}>
           <Box />
@@ -311,7 +317,7 @@ export function Viewport() {
               update({ clean: false })
             }}
           />
-          <LayerMenu />
+          {!build && <LayerMenu />}
         </div>
       </div>
       <button

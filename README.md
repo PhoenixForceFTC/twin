@@ -4,9 +4,9 @@
 
 TWIN is an open-source robotics simulation and digital prototyping environment from 10100 Labs, the R&D initiative of FIRST Tech Challenge Team 10100, Phoenix Force.
 
-Phase 01 opens into a 12 × 12 ft sandbox. Drive a four-motor mecanum chassis, compare commanded and simulated velocity, or run a repeatable characterization script. Motor response and braking are illustrative. Physical predictions require calibration.
+Phase 02 adds a local Robot Builder to Studio. Import a mechanical assembly, map its wheels to virtual motors, and save a reusable robot. Simulate opens into a 12 × 12 ft sandbox. Drive a four-motor mecanum chassis, compare commanded and simulated velocity, or run a repeatable characterization script. Motor response and braking are illustrative. Physical predictions require calibration.
 
-![Studio comparing commanded and simulated speed during combined motion](docs/dynamics.png)
+![Mapping the rear right axle and motor on an imported Atlas assembly](docs/builder.png)
 
 ## Run locally
 
@@ -18,6 +18,31 @@ pnpm dev
 ```
 
 Open the local URL printed by Vite. Everything runs on your computer. No accounts, external models or network services are needed at runtime.
+
+## Build a robot
+
+Open **Build**. It pauses the current run, clears held commands and isolates a draft at the origin. Try **Open Atlas example** for the fully configured [original assembly](apps/studio/public/examples/atlas.glb), or import that GLB yourself to start with unmapped parts. Use the bottom tabs in any order.
+
+1. **Import** with the file picker or drop a file anywhere in Build. Name the robot. Return to Import to record source and license or remove geometry. Replace keeps the profile and motor wiring but clears visual assignments, alignment and custom axles. New, load and import start fresh undo histories.
+2. **Align** the whole model with the green +Y arrow. +X is right and +Z is up. Check measured width, length and height against known dimensions. glTF normally uses metres and Y up. Only use 0.001 scale if millimetres were exported as metres. **Center & ground model** places the visible bounds on the grid. **Use measured dimensions** explicitly copies those measurements into the simulation envelope. Review any overhanging parts first.
+3. **Configure** by selecting the frame in Assembly and assigning Chassis. Pick each wheel group and assign front left, front right, rear left and rear right as seen from the driving position. Assign multiple sibling parts to one role as needed. Descendants inherit the role. A dash means unmapped. For Atlas, use Frame and the four Hub groups. A single mesh drives as a static body. Enable generated wheels for missing roles if useful.
+4. For each wheel, check the cyan pivot marker. **Use mesh center** takes the center of its visible bounds. **Use layout** follows track, wheelbase and radius. Set the spin axis in robot XYZ, usually (1, 0, 0). Select a motor ID to swap assignments. Enter unique hardware names, direction and measured drivetrain values. Check any suggested layout before accepting it. Mechanism, servo and sensor mounts are descriptive only.
+5. **Validate** or click **Simulate** to review errors and warnings. **Apply & simulate** resets the run, including pose, telemetry and script. Press **W** and inspect **Motors**. **Close** instead returns to the previous paused run. [Imported robot in motion](docs/imported-drive.png).
+
+Pick a part on screen or in the tree. Double-click its row or press **F** to focus. Use the eye to hide it. Select the robot name to edit the whole assembly. Drag the [translation or rotation gizmo](docs/alignment.png), switch World/Local axes, or type values and press Enter. Numeric offsets use robot axes. Snap uses 5 mm or 15°. Escape exits the tool. Undo and redo use Ctrl or Cmd + Z and Shift + Ctrl or Cmd + Z outside inputs. Camera controls remain available in both modes.
+
+**Save** writes the full robot to this browser's Library on the current origin. After refreshing, choose Build → Library and select the saved row. Rename in Robot name and save again. Duplicate creates an independent draft. Confirm deletion using the trash button. Applying a draft and exporting a package do not save it locally. Export a **.twin** backup before clearing browser data or changing hosts. Open that file with Import file in another workspace. It receives a fresh ID. Storage can be limited by quota or private browsing.
+
+### Bring in an FTC assembly from Onshape
+
+Start with CAD you have permission to use. Keep the chassis and each wheel in separate selectable groups. Remove unnecessary hardware detail. Right-click the Assembly tab, choose Export and select GLB. Use Y up where offered, start at medium or coarse resolution, turn compression off and download the file. See the [Onshape export guide](https://cad.onshape.com/help/Content/File/exporting_files.htm). Check the downloaded hierarchy and verify a known distance in Align before using any measured values. A flattened export needs separate wheel meshes for independent rotation. TWIN never signs into Onshape.
+
+### Import limits
+
+- Use a self-contained GLB 2.0 or glTF 2.0 with one embedded base64 binary buffer. Use one scene, triangle meshes and solid or vertex colors. No external resources, textures, sparse accessors, required extensions, compressed geometry, skins, morph targets, animation clips or STEP conversion. Optional extensions are stripped. Original bytes are preserved.
+- Limits include 48 MiB per asset, 4 MiB of scene JSON, 3,000 nodes, depth 56, 1,500 drawn primitives, three million drawn vertices and one million triangles. Reduce detail for slower laptops. Cancellation discards late results. Decoding can briefly occupy the main thread.
+- JSON accepts v1 drive profiles and asset-free v2 definitions. Use a package for geometry. Studio currently supports one visual asset per definition. The footprint stays rectangular, with the Phase 01 size and wheel-fit limits. Meshes can extend beyond the simulated footprint. No new collision or mechanism physics is implied.
+- The examples use original TWIN geometry. DAISY CAD was unavailable and remains untested. Regenerate fixtures with Node 24 by running `node apps/studio/fixtures/generate.ts` from the repository root.
 
 ## First drive
 

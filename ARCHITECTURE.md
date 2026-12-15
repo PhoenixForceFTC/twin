@@ -100,4 +100,43 @@ Studio publishes snapshots at about 30 Hz and reads interpolated wheel angles an
 
 ## Extension points
 
-Keep schemas in their owning modules until independent consumers require versioned contracts. Planned boundaries include robot and field schemas, a physics adapter, shared UI, a protocol for TWIN Link, a local Java runtime and TWIN Lab for repeatable runs. Introduce each with its first working consumer and tests. See the [roadmap](ROADMAP.md).
+Keep schemas in their owning modules until independent consumers require versioned contracts. Planned boundaries include a field schema, a physics adapter, shared UI, a protocol for TWIN Link, a local Java runtime and TWIN Lab for repeatable runs. Introduce each with its first working consumer and tests. See the [roadmap](ROADMAP.md).
+
+## Phase 02 · Robot definitions
+
+[RobotDefinition v2](packages/core/src/definition.ts) is JSON in Core. Its ID identifies a library entry. Its config is the complete v1 profile. Migration validates a v1 profile, assigns a new project ID, creates four identity motor bindings and uses the procedural model. The collision discriminator currently accepts only the v1 footprint.
+
+- An optional asset records a SHA-256 digest of the original bytes, filename, provenance, license and an ordered node table. Each parent precedes its children. IDs are traversal ordinals scoped to this exact asset and loader hierarchy. Display aliases, visibility, transform edits and role assignments use these IDs. Renaming preserves references. Replacement clears the visual bindings. A changed hierarchy fails verification on restore.
+- Chassis and wheel roles are stable. Each driven wheel references a distinct DC motor slot, its robot-local pivot in metres or a derived symmetric center, and a nonzero rotation axis. The motor mount is the driven axle. The four motors share the v1 encoder resolution and reduction. Assigning a motor already in use swaps slots. Hardware names are independent of assembly labels. The IMU name is reserved.
+- Attachments have persistent IDs, type, hardware name, optional model text and a robot-local position. Servo, sensor and mechanism declarations have no actuator or measurement behavior. A future TWIN Link adapter can resolve FTC hardwareMap names by type against these records, bind commands to IDs and expose only implemented devices. No bridge or FTC runtime runs today.
+- `simulationConfig` validates and projects motor slots into FL, FR, RL, RR order. Core accepts that ordinary v1 profile. The existing profile editor works in wheel order. Studio inverts the assignment when returning to Build and validates cross-device names before applying an edited profile. Geometry never supplies physical parameters automatically.
+
+### Draft and render ownership
+
+[Builder state](apps/studio/src/builder.ts) retains the active project and an isolated editable definition. Build pauses the clock, clears commands, excludes driving input and displays the robot at the origin. The draft shares a read-only loaded asset with its active counterpart until replaced. History retains up to 50 previous documents with structural sharing. Switching source clears history. Closing drops the draft. Applying checks schema, asset identity and visible geometry before configuring and resetting the simulation. Warnings about dimensions and wheel centers are advisory. Library saves are independent of activation.
+
+[Spatial editing](apps/studio/src/spatial.ts) uses column vectors. A glTF point already uses the renderer's Y-up convention. Map a TWIN vector through B(x,y,z) = (x,z,−y). Convert an intrinsic XYZ Euler rotation in radians by conjugation with B. The inspector displays degrees. The alignment matrix is translation × rotation × uniform scale, with default scale 1. No unit or axis correction is baked into the source.
+
+For each node, multiply its parent's edited robot-space matrix by its original bind matrix. At the top level use alignment as the parent. Rotate and scale around the transformed node origin, then apply its translation offset in robot axes. Gizmos can follow local axes or world axes. A proxy previews the change and commits one edit on release. The renderer converts the result back to a parent-relative matrix. This preserves affine transforms under nonuniform parent scaling. Visible bounds are unions of transformed mesh bounding boxes. They can overestimate rotated or irregular parts. Grounding subtracts the horizontal bounds center and lowest vertical point. Hidden ancestors hide their entire subtree.
+
+For a wheel bind W, parent matrix P, pivot p and normalized axis u, the animated local matrix in renderer coordinates is
+
+```text
+inverse(P) × translate(p) × rotate(u, −wheelPhase) × translate(−p) × W
+```
+
+Multiple disjoint nodes can spin about the same axle. Descendants inherit that rotation. Nested wheel assignments are rejected. Unassigned geometry follows the chassis. The shared outer group applies interpolated world position and heading exactly once. The fallback wheel uses the same phase. Changing a visual pivot does not change the kinematics. Review mismatches above 5 mm for centers or floor contact and above 10 mm for overall size.
+
+### Import and persistence
+
+[Import](apps/studio/src/asset.ts) preflights scene structure, accessor lengths, recursion, draw and geometry budgets before GLTFLoader. Embedded glTF is repacked into memory. The decoder receives a sanitized GLB with no extension payloads and a loading manager that denies URL resolution. The original file is retained separately. Materials and geometry are shared by preview clones. The owner disposes them once obsolete. Cancellation invalidates the request generation and disposes late results. Limits and unsupported features are listed in [README](README.md#import-limits).
+
+[Library](apps/studio/src/library.ts) uses one IndexedDB transaction for documents, original asset bytes and compact summary rows, keyed by project ID. Each saved copy owns its own bytes, so deleting one cannot break another. Saving a procedural definition clears any previous binary for that ID. Quota failures are reported. Browser storage is origin-local and subject to eviction.
+
+A .twin file contains eight ASCII bytes `TWINROB2`, a little-endian uint32 UTF-8 JSON byte length, the v2 document (maximum 2 MiB), then the original asset if referenced (maximum 48 MiB). The format has no compression, executable content, path extraction or archive expansion. Import assigns a fresh project ID, reparses and hashes the asset, and compares its node table before replacing a draft. The digest verifies consistency, not authorship.
+
+### Verification and performance
+
+The [fixture tests](apps/studio/src/fixtures.test.ts) compare every state field after every tick of all six scripts using Atlas and a procedural robot with the same profile. They also exercise rotated, scaled and nested transforms, pivot spin, deterministic identifiers and package integrity. The [browser tests](tests/builder.spec.ts) cover editing, library CRUD, isolated transfer, driving and repeated resource release.
+
+On the Phase 02 development run, Atlas contained 13 nodes and 15,916 triangles in 908,668 bytes. Chromium with SwiftShader issued roughly 51 WebGL clears per second at 1280 × 800 and 38 at 1440 × 900 over two seconds of continuous turning after warmup. Clears are a render-work proxy. They do not measure display refresh or the 120 Hz simulation clock. The createBuffer minus deleteBuffer count returned to 47 after each of four load, save, delete and new cycles at each size. All three stores were empty after deletion. This checks one class of leak on a small fixture. It does not establish heap stability, physical GPU throughput or performance near import limits.

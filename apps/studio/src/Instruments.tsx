@@ -1,3 +1,4 @@
+import { withProfile } from './builder'
 import {
   HZ,
   ids,
@@ -40,8 +41,9 @@ export function Configuration() {
             direction: Number(form.get(`${id}Dir`)) as Direction,
           }
         next = validateConfig(c)
-        if (action === 'Save') localStorage.setItem(key, JSON.stringify(next))
       } else return
+      withProfile(next)
+      if (action === 'Save') localStorage.setItem(key, JSON.stringify(next))
       configure(next)
       setRevision((n) => n + 1)
       setNote(
@@ -68,7 +70,7 @@ export function Configuration() {
     <form className={s.config} onSubmit={submit} noValidate>
       <aside>
         <h3>Robot profile · v1</h3>
-        <p>Illustrative values. Mass is metadata. Applying or loading resets the run.</p>
+        <p>Drive settings only. Applying resets the run. Save geometry and mappings in Build.</p>
         <div>
           <button type="submit" value="Apply">
             Apply
