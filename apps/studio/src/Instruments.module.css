@@ -264,3 +264,15 @@
   font: var(--text-label);
   color: var(--ink-2);
 }
+.layers {
+  max-height: min(470px, 48vh);
+  overflow: auto;
+}
+@media (max-width: 1360px) {
+  .bar {
+    gap: 8px;
+  }
+  .bar nav button {
+    padding: 0 8px;
+  }
+}

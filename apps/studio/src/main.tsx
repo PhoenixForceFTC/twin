@@ -1,3 +1,4 @@
+import { Timeline, EventList, RunInspector } from './Replay'
 import { Guide, BuilderInspector, AssemblyExplorer } from './BuilderPanels'
 import '@fontsource-variable/manrope'
 import '@fontsource-variable/jetbrains-mono'
@@ -13,19 +14,21 @@ import s from './Studio.module.css'
 
 function Studio() {
   useEffect(connect, [])
+  const review = useStudio((s) => !!s.review)
   const build = useStudio((s) => s.building)
+  const loading = useStudio((s) => s.loading)
   const ink = useStudio((s) => s.ink)
   const left = useStudio((s) => s.explorer),
     right = useStudio((s) => s.inspector)
   return (
-    <div className={s.studio} data-theme={ink ? 'ink' : 'paper'}>
+    <div inert={loading} className={s.studio} data-theme={ink ? 'ink' : 'paper'}>
       <Toolbar />
       <div className={s.workspace}>
-        {left && (build ? <AssemblyExplorer /> : <Explorer />)}
+        {left && (review ? <EventList /> : build ? <AssemblyExplorer /> : <Explorer />)}
         <Viewport />
-        {right && (build ? <BuilderInspector /> : <Inspector />)}
+        {right && (review ? <RunInspector /> : build ? <BuilderInspector /> : <Inspector />)}
       </div>
-      {build ? <Guide /> : <Telemetry />}
+      {review ? <Timeline /> : build ? <Guide /> : <Telemetry />}
     </div>
   )
 }

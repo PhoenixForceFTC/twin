@@ -1,3 +1,7 @@
+export * from './mechanics.ts'
+import { FIELD, HZ, DT } from './constants.ts'
+import type { Backend, PhysicalState } from './physics.ts'
+export * from './physics.ts'
 import { ids, starter, resized, validateConfig, type RobotConfig } from './config.ts'
 import { hardware, respond, type MotorCommand } from './hardware.ts'
 export * from './config.ts'
@@ -22,14 +26,12 @@ import {
 } from './drive.ts'
 export * from './drive.ts'
 
-export const HZ = 120
-export const DT = 1 / HZ
-export const FIELD = 12 * 0.3048
-export const WALL_HEIGHT = 0.15
+export * from './constants.ts'
 export const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const
 export type Speed = (typeof SPEEDS)[number]
 
 export interface State {
+  readonly physics?: PhysicalState
   readonly tick: number
   readonly pose: Pose
   readonly velocity: Readonly<{ x: number; y: number; turn: number }>
@@ -71,6 +73,8 @@ function integrate(
   size: RobotConfig,
   direct: Wheels | null,
   ideal: boolean,
+  backend: Backend | null,
+  commands: ReadonlyMap<string, number>,
 ): State {
   const { pose, angles } = state
   const limit = size.motorSpeed / size.ratio
@@ -81,12 +85,12 @@ function integrate(
   const rates = ideal ? targets : respond(state.rates, targets, size, DT)
   const phase = mapWheels((i) => angles[i] + rates[i] * DT)
   const body = forward(rates, size)
-  const delta = body.turn * DT
+  const solved = backend?.step({ ...worldVelocity(body, pose.heading), turn: body.turn }, commands)
+  const delta = solved ? solved.pose.heading - pose.heading : body.turn * DT
   const v = worldVelocity(body, pose.heading + delta / 2)
-  const next = constrain(
-    { x: pose.x + v.x * DT, y: pose.y + v.y * DT, heading: pose.heading + delta },
-    size,
-  )
+  const next =
+    solved?.pose ??
+    constrain({ x: pose.x + v.x * DT, y: pose.y + v.y * DT, heading: pose.heading + delta }, size)
   return {
     tick: state.tick + 1,
     pose: next,
@@ -97,11 +101,27 @@ function integrate(
     imu: state.imu + delta,
     encoders: mapWheels((i) => (phase[i] * size.ratio * size.ticks) / (2 * Math.PI)),
     command: { ...worldVelocity(commanded, pose.heading), turn: commanded.turn },
-    velocity: { x: (next.x - pose.x) / DT, y: (next.y - pose.y) / DT, turn: body.turn },
+    ...(solved ? { physics: solved.physics } : {}),
+    velocity: solved?.velocity ?? {
+      x: (next.x - pose.x) / DT,
+      y: (next.y - pose.y) / DT,
+      turn: body.turn,
+    },
   }
 }
 
 export class Simulation {
+  #backend: Backend | null = null
+  #commands = new Map<string, number>()
+  actuatorCommand(id: string) {
+    return this.#commands.get(id)
+  }
+  setActuator(id: string, value: number) {
+    const joint = this.state.physics?.joints.find((j) => j.id === id)
+    if (!Number.isFinite(value) || !joint || joint.kind === 'fixed')
+      throw RangeError('Unknown actuator or non-finite command')
+    this.#commands.set(id, joint.drive === 'servo' ? Math.max(0, clamp(value, 1)) : clamp(value, 1))
+  }
   #size: RobotConfig
   #direct: Wheels | null = null
   #field = false
@@ -115,10 +135,13 @@ export class Simulation {
 
   constructor(
     size: Dimensions | RobotConfig = DEFAULT_SIZE,
-    model: 'dynamic' | 'ideal' = 'dynamic',
+    model: 'kinematic' | 'ideal' | Backend = 'kinematic',
   ) {
     this.#size = 'version' in size ? validateConfig(size) : resized(starter, size)
     this.#ideal = model === 'ideal'
+    if (typeof model === 'object') this.configure(this.#size, model)
+    else if (!this.#ideal && model !== 'kinematic')
+      throw RangeError('Dynamic mode requires an initialized physics backend')
   }
   get size() {
     return this.#size
@@ -158,14 +181,38 @@ export class Simulation {
   }
   get hardware() {
     const { powers, rates, encoders, imu } = this.state
-    return hardware(this.size, powers, rates, encoders, imu)
+    const hw = hardware(this.size, powers, rates, encoders, imu)
+    return {
+      ...hw,
+      imu: { ...hw.imu, yawRate: this.state.velocity.turn },
+      joints: this.state.physics?.joints ?? [],
+      sensors: this.state.physics?.readings ?? [],
+    }
   }
   zeroHeading() {
     this.#current = { ...this.state, imu: 0 }
   }
-  configure(c: RobotConfig) {
-    this.#size = validateConfig(c)
-    this.reset()
+  get stepMs() {
+    return this.#backend?.stepMs ?? 0
+  }
+  get mode() {
+    return this.#backend ? 'dynamic' : 'kinematic'
+  }
+  get engine() {
+    return this.#backend?.version ?? 'kinematic'
+  }
+  configure(c: RobotConfig, backend: Backend | null = this.#backend) {
+    const size = validateConfig(c)
+    const physics = backend?.reset(size)
+    if (backend !== this.#backend) this.#backend?.dispose()
+    this.#backend = backend
+    this.#size = size
+    this.#clear(physics)
+  }
+  dispose() {
+    this.#backend?.dispose()
+    this.#backend = null
+    this.#clear()
   }
   start() {
     this.#running = true
@@ -176,12 +223,17 @@ export class Simulation {
     this.#previous = this.#current
   }
   reset() {
-    this.#current = initial()
+    this.#clear(this.#backend?.reset(this.size))
+  }
+  #clear(physics?: PhysicalState) {
+    this.#current = physics ? { ...initial(), physics } : initial()
+    this.#commands.clear()
     this.#input = ZERO
     this.#remainder = 0
     this.pause()
   }
   resize(size: Dimensions) {
+    if (this.#backend) return this.configure(resized(this.size, size))
     this.#size = resized(this.size, size)
     this.#current = { ...this.#current, pose: constrain(this.state.pose, size) }
     this.#previous = this.#current
@@ -192,7 +244,15 @@ export class Simulation {
     const body = this.#field
       ? { ...robotVelocity(-cmd.left, cmd.forward, this.state.imu), turn: cmd.turn }
       : cmd
-    this.#current = integrate(this.#current, body, this.size, this.#direct, this.#ideal)
+    this.#current = integrate(
+      this.#current,
+      body,
+      this.size,
+      this.#direct,
+      this.#ideal,
+      this.#backend,
+      this.#commands,
+    )
   }
   // Manual stepping is always exactly one tick, independent of playback rate.
   step() {
@@ -213,22 +273,27 @@ export class Simulation {
       onTick?.(this.state)
     }
   }
+  get interpolation() {
+    return this.running ? this.#remainder : 1
+  }
+  get previous() {
+    return this.#previous
+  }
   sample() {
     const { pose, angles } = this.state
     if (!this.running) return { pose, angles }
     const a = this.#previous
     const mix = (start: number, end: number) => start + (end - start) * this.#remainder
+    const interpolated = {
+      x: mix(a.pose.x, pose.x),
+      y: mix(a.pose.y, pose.y),
+      heading: mix(a.pose.heading, pose.heading),
+    }
     return {
-      pose: constrain(
-        {
-          x: mix(a.pose.x, pose.x),
-          y: mix(a.pose.y, pose.y),
-          heading: mix(a.pose.heading, pose.heading),
-        },
-        this.size,
-      ),
+      pose: this.#backend ? interpolated : constrain(interpolated, this.size),
       angles: angles.map((end, i) => mix(a.angles[i] ?? end, end)),
     }
   }
 }
 export * from './definition.ts'
+export * from './replay.ts'

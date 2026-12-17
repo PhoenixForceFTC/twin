@@ -1,3 +1,4 @@
+import { PhysicsPanel } from './PhysicsPanel'
 import { HZ, channels } from '@twin/core'
 import { useState } from 'react'
 import { Configuration, Driver, Motors, Trajectory } from './Instruments'
@@ -206,7 +207,7 @@ export function Telemetry() {
               ? '37vh'
               : panel === 'Configuration'
                 ? 294
-                : panel === 'Motors'
+                : panel === 'Motors' || panel === 'Physics'
                   ? 168
                   : 132,
           }}
@@ -215,6 +216,7 @@ export function Telemetry() {
           {panel === 'Motors' && <Motors />}
           {panel === 'Driver Station' && <Driver />}
           {panel === 'Configuration' && <Configuration />}
+          {panel === 'Physics' && <PhysicsPanel />}
           {panel === 'Trajectory' && <Trajectory />}
         </div>
       )}

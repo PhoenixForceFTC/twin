@@ -1,4 +1,13 @@
 import {
+  Capture,
+  seek,
+  channels,
+  markers,
+  type RobotDefinition,
+  type Marker,
+  type Run,
+  type PhysicsSpec,
+  type Backend,
   DT,
   Metrics,
   Recorder,
@@ -62,6 +71,15 @@ export const layers = {
   wheels: 'Wheel rates',
   bounds: 'Bounding box',
   scale: 'Field scale',
+  wire: 'Collider wireframes',
+  boundaries: 'Rigid-body bounds',
+  center: 'Center of mass',
+  contacts: 'Contact points',
+  sleep: 'Active / sleeping bodies',
+  events: 'Collision events',
+  joints: 'Joint anchors and axes',
+  limits: 'Joint limits',
+  rays: 'Distance rays',
 }
 export type Layer = keyof typeof layers
 export const panels = [
@@ -70,10 +88,33 @@ export const panels = [
   'Driver Station',
   'Configuration',
   'Trajectory',
+  'Physics',
 ] as const
 export type Panel = (typeof panels)[number]
 type Status = 'Ready' | 'Running' | 'Paused'
 interface Workspace {
+  review: Run | null
+  clip: Run | null
+  capturing: boolean
+  cursor: number
+  markers: Marker[]
+  playing: boolean
+  rate: Speed
+  focusBody: string
+  physical: PhysicsSpec | null
+  loading: boolean
+  problem: string
+  joints: boolean
+  limits: boolean
+  rays: boolean
+  boundaries: boolean
+  wire: boolean
+  center: boolean
+  contacts: boolean
+  sleep: boolean
+  events: boolean
+  stepMs: number
+  recent: string[]
   building: boolean
   selected: Part
   status: Status
@@ -120,6 +161,28 @@ function storedTheme() {
   }
 }
 export const useStudio = create<Workspace>(() => ({
+  review: null,
+  clip: null,
+  capturing: false,
+  cursor: 0,
+  markers: [],
+  playing: false,
+  rate: 1,
+  focusBody: 'chassis',
+  joints: false,
+  limits: false,
+  rays: false,
+  physical: null,
+  loading: false,
+  problem: '',
+  stepMs: 0,
+  recent: [],
+  boundaries: false,
+  wire: false,
+  center: false,
+  contacts: false,
+  sleep: false,
+  events: false,
   building: false,
   device: null,
   unavailable: false,
@@ -192,7 +255,24 @@ function issue() {
   sim.setInput(manual(held, armed ? pad : null, zone, sensitivity, slow), field)
 }
 let historyDirty = false
+// Average over a short, bounded window because browsers quantize single-step timings.
+const costs = new Float64Array(60)
+let stepMs = 0
+let recent: string[] = []
 function record(s: State) {
+  if (capture && !capture.append(s)) stopCapture('Recording reached its storage limit.')
+  for (const e of s.physics?.collisions ?? [])
+    recent = [
+      `${(s.tick / HZ).toFixed(3)} s · ${e.a} / ${e.b} · ${e.started ? 'enter' : 'exit'}`,
+      ...recent.slice(0, 31),
+    ]
+  if (s.physics) {
+    costs[(s.tick - 1) % costs.length] = sim.stepMs
+    const n = Math.min(s.tick, costs.length)
+    let total = 0
+    for (let i = 0; i < n; i++) total += costs[i] ?? 0
+    stepMs = total / n
+  }
   metrics.record(s, DT)
   if (s.tick % 6 === 0) {
     history.record(s)
@@ -203,6 +283,8 @@ function record(s: State) {
 function publish() {
   lastPublish = last
   update({
+    stepMs,
+    recent,
     snapshot: sim.state,
     history: historyDirty ? history.read() : useStudio.getState().history,
     scenario,
@@ -217,7 +299,9 @@ function publish() {
 }
 function sync() {
   const now = performance.now()
-  if (sim.running) sim.advance(Math.min((now - last) / 1000, 0.25), record)
+  if (sim.running) {
+    sim.advance(Math.min((now - last) / 1000, 0.25), record)
+  }
   last = now
   if (!sim.running && useStudio.getState().status === 'Running') {
     neutral()
@@ -238,10 +322,13 @@ export function clearHistory() {
 export function playback(action: 'play' | 'pause' | 'step' | 'reset') {
   sync()
   if (action === 'reset') {
+    stopCapture()
     scenario = ''
     metrics = new Metrics()
     neutral()
     sim.reset()
+    recent = []
+    stepMs = 0
     history.clear()
     historyDirty = true
   } else if (action === 'pause') {
@@ -265,7 +352,9 @@ export function playback(action: 'play' | 'pause' | 'step' | 'reset') {
 }
 export function run(name: string) {
   if (!Object.hasOwn(scenarios, name)) return
+  const recording = capture?.run.definition
   playback('reset')
+  if (recording) startCapture(recording)
   scenario = name
   playback('play')
 }
@@ -274,10 +363,37 @@ export function setSpeed(speed: Speed) {
   sim.speed = speed
   update({ speed })
 }
-export function configure(config: RobotConfig) {
-  sim.configure(config)
-  update({ size: sim.size })
-  playback('reset')
+export function configure(config: RobotConfig, backend?: Backend | null) {
+  stopCapture()
+  sim.configure(config, backend)
+  scenario = ''
+  metrics = new Metrics()
+  neutral()
+  history.clear()
+  historyDirty = true
+  recent = []
+  stepMs = 0
+  update({ size: sim.size, status: 'Ready' })
+  publish()
+}
+export async function switchWorld(config: RobotConfig, spec: PhysicsSpec | null) {
+  if (useStudio.getState().loading) return false
+  playback('pause')
+  update({ loading: true, problem: '' })
+  try {
+    let backend: Backend | null = null
+    if (spec) {
+      const engine = await import('@twin/physics')
+      await engine.initialize()
+      backend = new engine.RapierBackend(spec, () => performance.now())
+    }
+    configure(config, backend)
+    update({ physical: spec, loading: false })
+    return true
+  } catch (e) {
+    update({ loading: false, problem: `Could not start physics. ${String(e)}` })
+    return false
+  }
 }
 export function resize(size: Dimensions) {
   configure(resized(sim.size, size))
@@ -306,7 +422,7 @@ function disconnect() {
   }
 }
 function poll() {
-  if (!focused || useStudio.getState().building) return
+  if (!focused || useStudio.getState().loading || useStudio.getState().building) return
   let next: Device | null = null
   try {
     unavailable = !navigator.getGamepads
@@ -351,6 +467,10 @@ export function connect() {
   last = performance.now()
   let polled = 0
   const timer = setInterval(() => {
+    if (useStudio.getState().review) {
+      reviewTick(performance.now())
+      return
+    }
     sync()
     if (last - polled >= 15) {
       poll()
@@ -383,6 +503,15 @@ export function connect() {
       return
     if (key === ' ') e.preventDefault()
     if (e.repeat) return
+    if (useStudio.getState().loading) return
+    if (useStudio.getState().review) {
+      if (key === ' ') toggleReview()
+      if (key === 'f') camera('focus')
+      if (key === 'home') camera('home')
+      if (!(e.target instanceof HTMLInputElement) && ['arrowright', 'arrowleft'].includes(key))
+        scrub(useStudio.getState().cursor + (key === 'arrowright' ? 1 : -1))
+      return
+    }
     if (useStudio.getState().building) {
       if (key === 'f') camera('focus')
       if (key === 'home') camera('home')
@@ -405,6 +534,10 @@ export function connect() {
   }
   const blur = () => {
     focused = false
+    if (useStudio.getState().review) {
+      update({ playing: false })
+      return
+    }
     pad = null
     if (sim.running) playback('pause')
     else {
@@ -425,7 +558,7 @@ export function connect() {
     focused = true
   }
   const lost = (e: GamepadEvent) => {
-    if (pad?.index === e.gamepad.index) disconnect()
+    if (!useStudio.getState().review && pad?.index === e.gamepad.index) disconnect()
   }
   const visibility = () => {
     if (document.hidden) blur()
@@ -440,6 +573,7 @@ export function connect() {
   window.addEventListener('blur', blur)
   return () => {
     clearInterval(timer)
+    sim.dispose()
     window.removeEventListener('focus', focus)
     window.removeEventListener('gamepaddisconnected', lost)
     document.removeEventListener('visibilitychange', visibility)
@@ -448,4 +582,106 @@ export function connect() {
     window.removeEventListener('keyup', keyup)
     window.removeEventListener('blur', blur)
   }
+}
+
+// Review swaps only the presentation snapshot. The live world stays paused.
+let capture: Capture | null = null
+let reviewSamples: Sample[] = []
+let saved: Pick<
+  Workspace,
+  'size' | 'snapshot' | 'physical' | 'history' | 'recent' | 'selected' | 'problem'
+> | null = null
+let anchor = 0,
+  playTime = 0
+export function startCapture(doc: RobotDefinition) {
+  const { physical } = useStudio.getState()
+  capture = new Capture({ ...doc, physics: physical ?? undefined }, sim.engine, sim.state)
+  update({ capturing: true, clip: null, problem: '' })
+}
+export function stopCapture(message = '') {
+  if (!capture) return
+  update({ capturing: false, clip: capture.run, problem: message })
+  capture = null
+}
+export function showRun(run: Run) {
+  if (!saved) {
+    playback('pause')
+    stopCapture()
+    const { size, snapshot, physical, history, recent, selected, problem } = useStudio.getState()
+    saved = { size, snapshot, physical, history, recent, selected, problem }
+  }
+  reviewSamples = run.frames.filter((s) => s.tick % 6 === 0).map(channels)
+  update({
+    review: run,
+    clip: run,
+    focusBody: 'chassis',
+    selected: 'robot',
+    problem: '',
+    markers: markers(run),
+    playing: false,
+    physical: run.definition.physics ?? null,
+    size: run.definition.config,
+    camera: { action: 'home' },
+  })
+  scrub(0)
+}
+export function leaveReview() {
+  if (!saved) return
+  update({ ...saved, review: null, markers: [], playing: false, camera: { action: 'home' } })
+  saved = null
+  reviewSamples = []
+  last = performance.now()
+}
+export function scrub(index: number, playing = false) {
+  const { review, markers } = useStudio.getState()
+  if (!review) return
+  const cursor = Math.min(review.frames.length - 1, Math.max(0, Math.round(index)))
+  const snapshot = seek(review, cursor)
+  const first = review.frames[0]?.tick ?? 0
+  const count = Math.floor(snapshot.tick / 6) - Math.floor((first - 1) / 6)
+  const rows = reviewSamples.slice(0, count)
+  let lo = 0,
+    hi = markers.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if ((markers[mid]?.index ?? Infinity) <= cursor) lo = mid + 1
+    else hi = mid
+  }
+  const recent = markers
+    .slice(Math.max(0, lo - 32), lo)
+    .reverse()
+    .map((m) => `${(m.index / HZ).toFixed(3)} s · ${m.label}`)
+  update({
+    cursor,
+    snapshot,
+    history: rows,
+    recent,
+    playing: playing && cursor < review.frames.length - 1,
+  })
+}
+export function toggleReview() {
+  const { cursor, review, playing } = useStudio.getState()
+  if (!review) return
+  if (playing) {
+    update({ playing: false })
+    return
+  }
+  anchor = cursor >= review.frames.length - 1 ? 0 : cursor
+  playTime = performance.now()
+  scrub(anchor, true)
+}
+export function replayRate(rate: Speed) {
+  anchor = useStudio.getState().cursor
+  playTime = performance.now()
+  update({ rate })
+}
+function reviewTick(now: number) {
+  const { playing, rate } = useStudio.getState()
+  if (!playing || now - lastPublish < 32) return
+  lastPublish = now
+  scrub(anchor + ((now - playTime) * rate * HZ) / 1000, true)
+}
+export function presentation() {
+  const { review, snapshot } = useStudio.getState()
+  return review ? snapshot : sim.sample()
 }

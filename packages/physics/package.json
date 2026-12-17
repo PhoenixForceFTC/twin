@@ -1,0 +1,11 @@
+{
+  "name": "@twin/physics",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@twin/core": "workspace:*"
+  }
+}

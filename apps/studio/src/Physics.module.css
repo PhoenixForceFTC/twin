@@ -1,0 +1,205 @@
+.engine {
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  font: var(--text-label);
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--surface);
+}
+.log {
+  position: absolute;
+  top: 78px;
+  left: 16px;
+  padding: 10px;
+  background: var(--surface);
+  font: var(--text-label);
+  pointer-events: none;
+  max-width: 70%;
+}
+.log button {
+  pointer-events: auto;
+  margin-left: 12px;
+  border: 1px solid currentColor;
+  padding: 4px 8px;
+}
+.tree {
+  overflow: auto;
+}
+.tree section button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 8px;
+  margin-bottom: 3px;
+}
+.tree section button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--surface);
+}
+.tree section button[aria-pressed="true"] small {
+  color: inherit;
+}
+.tree label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.tree label input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  accent-color: var(--ink);
+}
+.add {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.tree .add button {
+  justify-content: center;
+  text-transform: capitalize;
+}
+.tree section {
+  padding: 10px 14px;
+}
+.tree section button {
+  min-height: 26px;
+}
+.panel {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 0;
+  font: var(--text-label);
+  color: var(--ink-2);
+}
+.panel > div {
+  padding: 0 18px;
+  min-width: 180px;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-right: 1px solid var(--rule);
+  overflow: auto;
+}
+.panel label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.panel input {
+  accent-color: var(--ink);
+  width: 106px;
+}
+.panel button {
+  padding: 5px 9px;
+  border: 1px solid var(--rule);
+  align-self: start;
+  margin-top: 4px;
+}
+.panel h3 {
+  margin: 0 0 5px;
+}
+.record {
+  height: 30px;
+  font: var(--text-label);
+  padding: 0 6px;
+}
+.record[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--surface);
+}
+.timeline {
+  border-top: 1px solid var(--rule);
+  padding: 14px 28px 18px;
+  font: var(--text-label);
+}
+.timeline > div {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  color: var(--ink-muted);
+}
+.timeline > div:last-child {
+  justify-content: space-between;
+}
+.timeline strong {
+  font: var(--text-data);
+  font-size: 18px;
+  color: var(--ink);
+}
+.timeline > div button {
+  margin-left: auto;
+  padding: 6px 10px;
+  color: var(--ink);
+  border: 1px solid var(--rule);
+}
+.timeline section {
+  margin: 10px 0 6px;
+}
+.timeline section div {
+  height: 16px;
+  position: relative;
+  background: repeating-linear-gradient(to right, var(--rule) 0 1px, transparent 1px 2%);
+}
+.timeline section button {
+  position: absolute;
+  width: 5px;
+  height: 12px;
+  background: var(--ink);
+  top: 1px;
+}
+.timeline input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: ew-resize;
+}
+.details,
+.eventList {
+  overflow: auto;
+  padding: 14px;
+  font: var(--text-label);
+  overflow-wrap: anywhere;
+}
+.details h3 {
+  margin: 17px 0 3px;
+}
+.details select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid var(--rule);
+  padding: 6px;
+}
+.eventList button {
+  width: 100%;
+  display: grid;
+  justify-content: start;
+  text-align: left;
+  padding: 9px 6px;
+  gap: 2px;
+  border-bottom: 1px solid var(--rule);
+}
+.eventList span {
+  font: var(--text-small);
+  font-size: 12px;
+}
+.eventList button[aria-pressed="true"] {
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 var(--ink);
+}
+@media (max-width: 1120px) {
+  .record svg {
+    display: none;
+  }
+  .record {
+    padding: 0;
+  }
+  .engine {
+    padding: 5px;
+  }
+}

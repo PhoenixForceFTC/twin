@@ -1,7 +1,27 @@
 import type { State } from './index.ts'
-import { HZ } from './index.ts'
+import { HZ } from './constants.ts'
 export function channels(s: State) {
   const { tick, pose, velocity: v, command: c, input, powers: p, rates: w, encoders: e } = s
+  const physics: Record<string, number | string> = {}
+  if (s.physics) {
+    physics.drive_x_N = s.physics.force[0]
+    physics.drive_y_N = s.physics.force[1]
+    physics.drive_yaw_Nm = s.physics.torque
+    physics.active_bodies = s.physics.active
+    for (const j of s.physics.joints) {
+      if (j.kind === 'fixed') continue
+      const unit = j.kind === 'prismatic' ? 'm' : 'rad'
+      physics[`${j.id}_command`] = j.command
+      physics[`${j.id}_position_${unit}`] = j.position
+      physics[`${j.id}_speed_${unit}_s`] = j.velocity
+      if (j.drive === 'motor') {
+        physics[`${j.id}_shaft_rad_s`] = j.shaftRate
+        physics[`${j.id}_encoder_ticks`] = j.encoder
+      }
+    }
+    for (const r of s.physics.readings)
+      physics[`${r.id}_${r.kind === 'touch' ? 'pressed' : 'range_m'}`] = r.value ?? ''
+  }
   return {
     time_s: tick / HZ,
     x_m: pose.x,
@@ -31,6 +51,7 @@ export function channels(s: State) {
     fr_ticks: e[1],
     rl_ticks: e[2],
     rr_ticks: e[3],
+    ...physics,
   }
 }
 export type Sample = ReturnType<typeof channels>

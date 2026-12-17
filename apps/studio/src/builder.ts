@@ -13,16 +13,19 @@ import {
 import { create } from 'zustand'
 import { loadModel, release, type Model } from './asset'
 import { layout } from './spatial'
-import { camera, configure, playback, sim, update } from './studio'
+import { stopCapture, camera, switchWorld, playback, sim, update, useStudio } from './studio'
 
 export const steps = ['Import', 'Align', 'Configure', 'Validate'] as const
-export type Step = (typeof steps)[number]
+export type Step = (typeof steps)[number] | 'Physics'
 export interface Project {
   doc: RobotDefinition
   model: Model | null
 }
 export const empty = (): Project => ({ doc: definition(crypto.randomUUID()), model: null })
 interface Builder extends Project {
+  item: string
+  volumes: boolean
+  visuals: boolean
   revision: number
   active: Project
   past: RobotDefinition[]
@@ -41,6 +44,9 @@ interface Builder extends Project {
 const initial = empty()
 export const useBuild = create<Builder>(() => ({
   ...initial,
+  item: '',
+  volumes: true,
+  visuals: true,
   revision: 0,
   active: initial,
   past: [],
@@ -67,9 +73,13 @@ export function withProfile(profile: RobotDefinition['config']) {
   return validateDefinition({ ...active.doc, config: { ...profile, motors } })
 }
 export function enterBuild() {
+  stopCapture()
   playback('pause')
   const { active } = current()
-  const doc = withProfile(sim.size)
+  const doc = {
+    ...withProfile(sim.size),
+    physics: useStudio.getState().physical ?? active.doc.physics,
+  }
   setBuild({
     doc,
     model: active.model,
@@ -125,12 +135,15 @@ export function verified(project: Project): RobotDefinition {
   }
   return doc
 }
-export function simulate() {
+export async function simulate() {
   try {
     const { active, model, busy } = current()
     if (busy) return
     const doc = verified(current())
-    configure(simulationConfig(doc))
+    if (!(await switchWorld(simulationConfig(doc), doc.physics ?? null))) {
+      failure(useStudio.getState().problem)
+      return
+    }
     setBuild({
       active: { doc, model },
       doc,
@@ -280,6 +293,8 @@ export function imported(model: Model): Project {
     doc: {
       ...fresh,
       config: doc.config,
+      physics: doc.physics,
+      calibration: doc.calibration,
       wheels: resetWheels(doc),
       asset: model.asset,
       fallback: false,

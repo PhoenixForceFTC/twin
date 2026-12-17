@@ -1,3 +1,4 @@
+import { validatePhysics, type PhysicsSpec } from './physics.ts'
 import { ids, starter, validateConfig, type Id, type RobotConfig } from './config.ts'
 
 export type Vector = [number, number, number]
@@ -35,7 +36,23 @@ export interface Attachment {
   model: string
   position: Vector
 }
+export const calibrationFields = {
+  mass: ['Chassis mass', 'kg'],
+  speed: ['Max speed', 'm/s'],
+  yaw: ['Max yaw', 'rad/s'],
+  rise: ['Time to 95%', 's'],
+  braking: ['Stop distance', 'm'],
+  lateral: ['Lateral accel', 'm/s²'],
+  turn: ['Yaw rise time', 's'],
+  travel: ['Mechanism travel', 's'],
+} as const
+export interface Calibration {
+  source: 'estimate' | 'measured'
+  notes: string
+  values: Partial<Record<keyof typeof calibrationFields, number>>
+}
 export interface RobotDefinition {
+  calibration?: Calibration
   version: 2
   id: string
   config: RobotConfig
@@ -45,7 +62,7 @@ export interface RobotDefinition {
   wheels: Record<Id, { motor: Id; pivot: Vector | null; axis: Vector }>
   fallback: boolean
   attachments: Attachment[]
-  // Bounds remain the v1 footprint until another collision model is implemented.
+  physics?: PhysicsSpec
   collision: 'footprint'
 }
 export function definition(id: string, config = starter): RobotDefinition {
@@ -106,6 +123,23 @@ export function validateDefinition(value: unknown): RobotDefinition {
     'Expected a version 2 TWIN robot',
   )
   const config = validateConfig(d.config)
+  if (d.calibration !== undefined) {
+    const record = d.calibration
+    check(
+      record &&
+        ['estimate', 'measured'].includes(record.source) &&
+        string(record.notes, 512) &&
+        record.values &&
+        typeof record.values === 'object' &&
+        !Array.isArray(record.values) &&
+        Object.entries(record.values).every(
+          ([k, v]) =>
+            Object.hasOwn(calibrationFields, k) && Number.isFinite(v) && v >= 0 && v <= 10000,
+        ),
+      'Check reference measurements and notes',
+    )
+  }
+  if (d.physics !== undefined) validatePhysics(d.physics)
   frame(d.alignment)
   check(d.edits && typeof d.edits === 'object' && !Array.isArray(d.edits), 'Missing assembly edits')
   const seen = new Map<string, { depth: number; spinning: boolean }>()
@@ -194,6 +228,17 @@ export function validateDefinition(value: unknown): RobotDefinition {
     attached.add(p.id)
     names.add(p.name)
   }
+  if (d.physics)
+    for (const device of [...d.physics.links, ...d.physics.probes]) {
+      check(
+        string(device.name, 32) &&
+          /^[a-zA-Z][\w.-]{0,31}$/.test(device.name) &&
+          !names.has(device.name) &&
+          !attached.has(device.id),
+        'Choose unique joint and sensor hardware names and IDs',
+      )
+      names.add(device.name)
+    }
   return { ...d, config }
 }
 export function migrate(value: unknown, id: string) {

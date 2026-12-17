@@ -44,6 +44,9 @@ importers:
       '@twin/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@twin/physics':
+        specifier: workspace:*
+        version: link:../../packages/physics
       lucide-react:
         specifier: ^1.0.0
         version: 1.91.0(@types/react@19.3.3)(react@19.3.1)
@@ -77,6 +80,15 @@ importers:
         version: 8.4.3(@types/node@24.19.5)
 
   packages/core: {}
+
+  packages/physics:
+    dependencies:
+      '@dimforge/rapier3d-compat':
+        specifier: 0.21.0
+        version: 0.21.0
+      '@twin/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 
@@ -155,6 +167,9 @@ packages:
 
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
+
+  '@dimforge/rapier3d-compat@0.21.0':
+    resolution: {integrity: sha512-tCl1HPGwOhn5aCQbgqWbOH+Nx/5fnr3IPAnzQuR7zIhC/raqi2yxC6LhvZqjdI2El5hQgY5RDAwDrAjAi2FdPA==}
 
   '@fontsource-variable/jetbrains-mono@5.3.1':
     resolution: {integrity: sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==}
@@ -1074,6 +1089,8 @@ snapshots:
     optional: true
 
   '@dimforge/rapier3d-compat@0.12.0': {}
+
+  '@dimforge/rapier3d-compat@0.21.0': {}
 
   '@fontsource-variable/jetbrains-mono@5.3.1': {}
 

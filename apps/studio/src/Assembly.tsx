@@ -6,7 +6,7 @@ import { type RobotDefinition, pivot } from '@twin/core'
 import { objects, type Model } from './asset'
 import { angles, assemble, rotation, renderPoint, point, targetFrame } from './spatial'
 import { select, setFrame, useBuild } from './builder'
-import { sim, update, useStudio } from './studio'
+import { presentation, update, useStudio } from './studio'
 
 type Assembly = ReturnType<typeof assemble>
 function Manipulator({ assembly, doc }: { assembly: Assembly; doc: RobotDefinition }) {
@@ -80,7 +80,7 @@ export function Imported({
   }, [assembly, build, selected, part])
   useEffect(() => () => outline?.dispose(), [outline])
   useFrame(() => {
-    if (!build) assembly.animate(sim.sample().angles)
+    if (!build) assembly.animate(presentation().angles)
   })
   function pick(e: ThreeEvent<MouseEvent>) {
     e.stopPropagation()

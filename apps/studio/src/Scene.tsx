@@ -1,3 +1,5 @@
+import { presentation } from './studio'
+import { PhysicalScene } from './PhysicalScene'
 import { Bench, Imported } from './Assembly'
 import { current, useBuild } from './builder'
 import { layout } from './spatial'
@@ -115,7 +117,11 @@ function Field() {
 }
 function Robot() {
   const build = useStudio((s) => s.building)
-  const { doc, model } = useBuild((s) => (build ? s : s.active))
+  const original = useBuild((s) => (build ? s : s.active))
+  const review = useStudio((s) => s.review)
+  const doc = review?.definition ?? original.doc
+  const model = doc.asset?.id === original.model?.asset.id ? original.model : null
+  const hide = useBuild((s) => build && s.stage === 'Physics' && !s.visuals)
   const part = useStudio((s) => (s.clean || build ? null : s.selected))
   const active = useStudio((s) => s.size)
   const size = useMemo(() => {
@@ -156,7 +162,7 @@ function Robot() {
   )
   useFrame(({ invalidate }) => {
     if (!ref.current) return
-    const { pose, angles } = sim.sample()
+    const { pose, angles } = presentation()
     ref.current.position.set(build ? 0 : pose.x, 0, build ? 0 : -pose.y)
     ref.current.rotation.y = build ? 0 : pose.heading
     wheels.current.forEach((w, i) => {
@@ -178,7 +184,7 @@ function Robot() {
   )
   const { width, length, height } = size
   return (
-    <group ref={ref} onClick={model ? undefined : pick('robot')}>
+    <group visible={!hide} ref={ref} onClick={model ? undefined : pick('robot')}>
       <Shadow width={width * 1.5} length={length * 1.5} opacity={0.93} y={0.002} />
       {build && <Bench doc={doc} />}
       {model ? (
@@ -312,6 +318,18 @@ function CameraRig() {
         distance = 1.32
       }
       if (action === 'home') ray.copy(direction)
+      if (
+        current().stage === 'Physics' &&
+        action === 'focus' &&
+        current().doc.physics?.links.length
+      ) {
+        target.set(0, 0.17, 0)
+        distance = 1.96
+      }
+      if (current().stage === 'Physics' && action !== 'focus') {
+        target.set(0, 0.05, 0)
+        distance = 4.6 * Math.max(1, height / width)
+      }
       if (action === 'top') ray.set(0, 1, 0.00001)
     } else if (action === 'home' || action === 'top') {
       target.set(0, 0, 0)
@@ -320,19 +338,31 @@ function CameraRig() {
       distance = action === 'home' ? home : 6.75 * Math.max(1, height / width)
     } else if (action === 'focus') {
       const part = useStudio.getState().selected
-      const { x, y, heading } = sim.state.pose
+      const { snapshot, physical, size, focusBody, review } = useStudio.getState()
+      const { x, y, heading } = snapshot.pose
       if (part === 'field') {
         ray.copy(direction)
         target.set(-0.035, 0, 0.41)
         if (ortho) target.set(0, 0, 0)
         distance = home
       } else {
-        target.set(x, sim.size.height / 2, -y)
-        distance = Math.max(sim.size.length, sim.size.width) * 2.85
+        target.set(x, size.height / 2, -y)
+        distance = Math.max(size.length, size.width) * 2.85
+        if (physical?.links.length) {
+          target.y = 0.18
+          distance = Math.max(distance, 1.96)
+        }
+        if (review && focusBody !== 'chassis') {
+          const b = snapshot.physics?.bodies.find((b) => b.id === focusBody)
+          if (b) {
+            target.set(b.position[0], b.position[2], -b.position[1])
+            distance = 1.15
+          }
+        }
         if (isWheel(part)) {
           const { doc, model } = current().active
           const [px, py] = pivot(doc, part)
-          const p = model ? { x: px, y: py } : offset(part, sim.size)
+          const p = model ? { x: px, y: py } : offset(part, size)
           target.add(new Vector3(p.x, 0, -p.y).applyAxisAngle(new Vector3(0, 1, 0), heading))
           // Approach the outside hub so the chassis cannot hide the selected wheel.
           ray.set(Math.sign(p.x), 0.55, 0.35).applyAxisAngle(new Vector3(0, 1, 0), heading)
@@ -467,6 +497,7 @@ function World() {
       {!build && <Field />}
       {!build && !clean && <FieldLayers />}
       <Robot />
+      <PhysicalScene />
     </>
   )
 }

@@ -1,3 +1,5 @@
+import { RecordButton, ReviewControls } from './Replay'
+import { EnginePicker, ImpactLog } from './PhysicalScene'
 import { Modes, Commands, Tools } from './BuilderPanels'
 import { useBuild } from './builder'
 import { SPEEDS, type Speed } from '@twin/core'
@@ -99,6 +101,8 @@ export function Transport() {
   )
 }
 export function Toolbar() {
+  const review = useStudio((s) => !!s.review)
+  const playing = useStudio((s) => s.playing)
   const build = useStudio((s) => s.building)
   const dirty = useBuild((s) => s.dirty)
   const status = useStudio((s) => s.status)
@@ -119,10 +123,24 @@ export function Toolbar() {
         <span className={s.divider} />
         <Modes />
       </div>
-      {build ? <Commands /> : <Transport />}
+      {review ? <ReviewControls /> : build ? <Commands /> : <Transport />}
       <div className={s.tools}>
+        {!build && !review && (
+          <>
+            <RecordButton />
+            <EnginePicker />
+          </>
+        )}
         <span className={s.status} data-status={status} role="status">
-          {build ? (dirty ? 'Edited' : 'Draft') : status}
+          {review
+            ? playing
+              ? 'Playing'
+              : 'Replay'
+            : build
+              ? dirty
+                ? 'Edited'
+                : 'Draft'
+              : status}
         </span>
         <span className={s.divider} />
         <IconButton
@@ -141,7 +159,8 @@ export function Toolbar() {
           label="Workspace settings"
           icon={Settings2}
           onClick={() => {
-            if (status === 'Running') playback('pause')
+            if (review) update({ playing: false })
+            else if (status === 'Running') playback('pause')
             dialog.current?.showModal()
           }}
         />
@@ -226,6 +245,7 @@ export function Keys() {
   )
 }
 function LayerMenu() {
+  const dynamic = useStudio((s) => !!s.physical)
   const [open, set] = useState(false)
   const clean = useStudio((s) => s.clean)
   return (
@@ -248,9 +268,26 @@ function LayerMenu() {
       {open && (
         <section className={t.layers}>
           <h3>Diagnostic layers</h3>
-          {(Object.keys(layers) as Layer[]).map((key) => (
-            <LayerSwitch key={key} name={key} />
-          ))}
+          {(Object.keys(layers) as Layer[])
+            .filter(
+              (k) =>
+                dynamic ||
+                ![
+                  'wire',
+                  'boundaries',
+                  'contacts',
+                  'center',
+                  'events',
+                  'sleep',
+                  'joints',
+                  'limits',
+                  'rays',
+                ].includes(k),
+            )
+            .map((key) => (
+              <LayerSwitch key={key} name={key} />
+            ))}
+          {dynamic && <p>Green · active / Gray · asleep</p>}
           <p>Gold · command / Cyan · actual</p>
           <p>Velocity scale · 0.4 s</p>
           <p>Wheel arrows · signed fraction</p>
@@ -283,6 +320,7 @@ export function Viewport() {
   return (
     <main data-theme="ink" className={s.viewport} aria-label="3D field">
       <Scene />
+      {!build && <ImpactLog />}
       {build && <Tools />}
       <div className={s.viewtools}>
         <label className={s.select}>

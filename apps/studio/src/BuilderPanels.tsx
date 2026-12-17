@@ -1,3 +1,7 @@
+import { ReviewButton } from './Replay'
+import { leaveReview } from './studio'
+import { Field, XYZ } from './Fields'
+import { PhysicsInspector, PhysicsTree } from './PhysicsEditor'
 import {
   ids,
   identity,
@@ -71,6 +75,7 @@ import { inspectAssembly } from './mapping'
 import b from './Builder.module.css'
 
 function go(stage: Step) {
+  if (stage === 'Physics' || current().stage === 'Physics') camera('home')
   setBuild({ stage, tool: 'select' })
   update({ inspector: true })
 }
@@ -108,6 +113,7 @@ async function persist() {
   }
 }
 export function Modes() {
+  const review = useStudio((s) => !!s.review)
   const build = useStudio((s) => s.building)
   return (
     <nav className={b.modes} aria-label="Workspace mode">
@@ -115,6 +121,7 @@ export function Modes() {
         type="button"
         aria-pressed={build}
         onClick={() => {
+          if (review) leaveReview()
           if (!build) enterBuild()
         }}
       >
@@ -122,13 +129,15 @@ export function Modes() {
       </button>
       <button
         type="button"
-        aria-pressed={!build}
+        aria-pressed={!build && !review}
         onClick={() => {
+          if (review) leaveReview()
           if (build) go('Validate')
         }}
       >
         Simulate
       </button>
+      {!build && <ReviewButton />}
     </nav>
   )
 }
@@ -175,7 +184,7 @@ export function Commands() {
 }
 export function Tools() {
   const { model, tool, local, snap } = useBuild()
-  if (!model) return null
+  if (!model || useBuild.getState().stage === 'Physics') return null
   return (
     <div className={b.gizmos}>
       {(
@@ -215,7 +224,7 @@ export function Tools() {
 }
 export function Guide() {
   const { stage, error, busy, note, dirty } = useBuild()
-  const next = steps[steps.indexOf(stage) + 1]
+  const next = stage === 'Physics' ? 'Validate' : steps[steps.indexOf(stage) + 1]
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -250,7 +259,7 @@ export function Guide() {
   return (
     <footer className={b.guide}>
       <nav>
-        {steps.map((name, i) => (
+        {([...steps.slice(0, 3), 'Physics', 'Validate'] as Step[]).map((name, i) => (
           <button type="button" key={name} aria-pressed={name === stage} onClick={() => go(name)}>
             <small>0{i + 1}</small>
             {name}
@@ -466,6 +475,7 @@ const Tree = memo(function Tree({ doc }: { doc: RobotDefinition }) {
   )
 })
 export function AssemblyExplorer() {
+  const physics = useBuild((s) => s.stage === 'Physics')
   const doc = useBuild((s) => s.doc)
   const selected = useBuild((s) => s.selected)
   const [library, tab] = useState(false)
@@ -492,7 +502,9 @@ export function AssemblyExplorer() {
           <Copy />
         </button>
       </div>
-      {library ? (
+      {physics && !library ? (
+        <PhysicsTree />
+      ) : library ? (
         <Library key={revision} />
       ) : (
         <>
@@ -546,72 +558,6 @@ export function AssemblyExplorer() {
         </>
       )}
     </aside>
-  )
-}
-function Field({
-  name,
-  value,
-  unit = '',
-  on,
-}: {
-  name: string
-  value: number | string
-  unit?: string
-  on: (x: string) => void
-}) {
-  const [draft, set] = useState<string | null>(null)
-  const numeric = typeof value === 'number'
-  return (
-    <label>
-      {name}
-      <input
-        aria-label={name}
-        title={numeric ? String(value) : undefined}
-        type={numeric ? 'number' : 'text'}
-        step={numeric ? 'any' : undefined}
-        value={draft ?? (numeric ? Number(value.toFixed(5)) : value)}
-        onFocus={() => {
-          if (numeric) set(String(value))
-        }}
-        onChange={(e) => set(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') set(null)
-          if (e.key === 'Enter') e.currentTarget.blur()
-        }}
-        onBlur={() => {
-          if (
-            draft !== null &&
-            draft !== String(value) &&
-            (!numeric || (draft !== '' && Number.isFinite(Number(draft))))
-          )
-            on(draft)
-          set(null)
-        }}
-      />
-      {unit && <small>{unit}</small>}
-    </label>
-  )
-}
-function XYZ({ name, value, on }: { name: string; value: Vector; on: (x: Vector) => void }) {
-  return (
-    <div className={b.xyz}>
-      <h3>{name}</h3>
-      {value.map((v, i) => {
-        const axis = 'XYZ'.charAt(i)
-        return (
-          <Field
-            key={axis}
-            name={axis}
-            value={v}
-            on={(x) => {
-              const next: Vector = [...value]
-              next[i] = Number(x)
-              on(next)
-            }}
-          />
-        )
-      })}
-    </div>
   )
 }
 function Size({ size }: { size: ReturnType<typeof inspectAssembly>['measured'] }) {
@@ -1069,6 +1015,7 @@ export function BuilderInspector() {
             </section>
           </>
         )}
+        {stage === 'Physics' && <PhysicsInspector />}
         {stage === 'Align' && <Align info={info} />}
         {stage === 'Configure' && <Configure info={info} />}
         {stage === 'Validate' && <Validation info={info} />}

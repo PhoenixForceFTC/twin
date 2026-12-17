@@ -16,11 +16,17 @@ Next, verify an authorized real FTC assembly against measured wheel centers, sca
 
 ## Phase 03 · Physics, telemetry and replay
 
-Introduce a headless Rapier WASM adapter for rigid bodies and contact. Compare against the kinematic baseline. Extend the bounded recorder to persist configuration, tick-indexed commands and telemetry with enough information to reproduce a run and quantify divergence.
+Implemented in three milestones.
+
+- **03A** added the independent Rapier adapter, 120 Hz force-driven planar chassis, compound primitives, field props and contact diagnostics.
+- **03B** added Build → Physics, fixed, revolute and prismatic joints, motor and servo control, range and touch sensors, and the mechanism bench.
+- **03C** added bounded state recordings, timeline review, physics CSV channels, repeatability tests, a headless benchmark and a [calibration reference workflow](docs/CALIBRATION.md).
+
+Next, collect independent DAISY traces, characterize solver error under varied mass ratios and impacts, and profile longer recording and world swap sessions on student hardware. CAD remains visual. Calibration, portable solver checkpoints and arbitrary CAD articulation remain open.
 
 ## Phase 04 · TWIN Link and FTC Java execution
 
-Define a local protocol, virtual hardware clock and a Java runtime bridge. Start with a small documented hardware subset and verify the same drive program against known input traces.
+Start with a local, versioned command and observation protocol. Enumerate supported hardware by stable ID, unique name, unit and capability. Define tick ownership, command deadlines, reset epochs and safe disconnect behavior before connecting a Java runtime. Keep Core authoritative for time. Compare a recorded drive and mechanism script through an in-process adapter and the bridge against identical tick schedules, including stale input and reconnect tests. Keep the first Java subset narrow and document unsupported SDK calls.
 
 ## Phase 05 · Competition environments
 
