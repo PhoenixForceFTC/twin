@@ -9,12 +9,17 @@
   "scripts": {
     "dev": "pnpm --filter @twin/studio dev",
     "build": "pnpm typecheck && pnpm --filter @twin/studio build",
-    "typecheck": "tsc -p packages/core && tsc -p packages/physics && tsc -p apps/studio && tsc -p tsconfig.tools.json",
+    "typecheck": "tsc -p packages/core && tsc -p packages/physics && tsc -p packages/protocol && tsc -p apps/studio && tsc -p tsconfig.tools.json",
     "test": "vitest run packages apps",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "e2e": "playwright test",
-    "headless": "node examples/headless.ts"
+    "headless": "node examples/headless.ts",
+    "link:demo": "node examples/link.ts",
+    "link:test": "node --test --test-concurrency=1 tests/link.integration.ts tests/project.integration.ts tests/auto.integration.ts",
+    "link:project": "node examples/project.ts",
+    "step:report": "node examples/step-report.ts",
+    "step:glb": "node examples/step-glb.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

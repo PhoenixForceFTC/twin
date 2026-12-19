@@ -40,12 +40,14 @@ export function IconButton({
   label,
   onClick,
   active,
+  disabled,
   children,
 }: {
   icon: LucideIcon
   label: string
   onClick: () => void
   active?: boolean
+  disabled?: boolean
   children?: ReactNode
 }) {
   return (
@@ -54,6 +56,7 @@ export function IconButton({
       title={label}
       aria-label={label}
       aria-pressed={active}
+      disabled={disabled}
       onClick={onClick}
       className={s.icon}
     >
@@ -64,21 +67,44 @@ export function IconButton({
 }
 
 export function Transport() {
+  const complete = useStudio((s) => s.snapshot.practice?.period === 'Complete')
   const running = useStudio((s) => s.status === 'Running')
   const speed = useStudio((s) => s.speed)
+  const java = useStudio((s) => s.javaControl)
+  const scenario = useStudio((s) => s.scenario)
+  if (java)
+    return (
+      <div className={s.transport} title="Java controls each step. Playback speed is unavailable.">
+        <b>Java OpMode</b>
+        <button
+          type="button"
+          className={s.play}
+          aria-label="Emergency stop"
+          onClick={() => playback('pause')}
+        >
+          STOP
+        </button>
+      </div>
+    )
   return (
-    <div className={s.transport}>
+    <div className={s.transport} title={scenario ? 'Scripted scenario' : 'Manual Driver Station'}>
       <IconButton label="Reset (R)" icon={RotateCcw} onClick={() => playback('reset')} />
       <button
         type="button"
         className={s.play}
+        disabled={complete}
         title={running ? 'Pause (Space)' : 'Play (Space)'}
         aria-label={running ? 'Pause' : 'Play'}
         onClick={() => playback(running ? 'pause' : 'play')}
       >
         {running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
       </button>
-      <IconButton label="Step one tick" icon={StepForward} onClick={() => playback('step')} />
+      <IconButton
+        disabled={complete}
+        label="Step one tick"
+        icon={StepForward}
+        onClick={() => playback('step')}
+      />
       <span className={s.divider} />
       <label className={s.select}>
         {speed}×<ChevronDown />
@@ -104,6 +130,7 @@ export function Toolbar() {
   const review = useStudio((s) => !!s.review)
   const playing = useStudio((s) => s.playing)
   const build = useStudio((s) => s.building)
+  const java = useStudio((s) => s.javaControl)
   const dirty = useBuild((s) => s.dirty)
   const status = useStudio((s) => s.status)
   const left = useStudio((s) => s.explorer),
@@ -125,7 +152,7 @@ export function Toolbar() {
       </div>
       {review ? <ReviewControls /> : build ? <Commands /> : <Transport />}
       <div className={s.tools}>
-        {!build && !review && (
+        {!build && !review && !java && (
           <>
             <RecordButton />
             <EnginePicker />
@@ -214,8 +241,19 @@ export function Toolbar() {
   )
 }
 export function Keys() {
+  const java = useStudio((s) => s.javaControl)
   const keys = useStudio((s) => s.keys)
   const open = useStudio((s) => s.controls)
+  if (java)
+    return (
+      <div style={{ padding: 16, font: 'var(--text-label)' }}>
+        JAVA OPMODE
+        <br />
+        Manual drive locked
+        <br />
+        Space · Emergency stop
+      </div>
+    )
   return (
     <section className={s.keys}>
       <button type="button" aria-expanded={open} onClick={() => toggle('controls')}>
@@ -245,6 +283,7 @@ export function Keys() {
   )
 }
 function LayerMenu() {
+  const packaged = useStudio((s) => !!s.environment)
   const dynamic = useStudio((s) => !!s.physical)
   const [open, set] = useState(false)
   const clean = useStudio((s) => s.clean)
@@ -269,6 +308,7 @@ function LayerMenu() {
         <section className={t.layers}>
           <h3>Diagnostic layers</h3>
           {(Object.keys(layers) as Layer[])
+            .filter((k) => packaged || k !== 'landmarks')
             .filter(
               (k) =>
                 dynamic ||

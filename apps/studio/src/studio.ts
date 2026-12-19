@@ -1,11 +1,23 @@
+import { competition, supported } from './competition'
+import { driveRelay } from './relay'
 import {
+  type CompetitionEvent,
+  wheelRates,
+  mapWheels,
   Capture,
+  defaults,
+  type Environment,
+  type JavaRun,
+  type JavaEntry,
   seek,
   channels,
   markers,
   type RobotDefinition,
   type Marker,
   type Run,
+  type Trace,
+  type Trajectory,
+  type TrackPoint,
   type PhysicsSpec,
   type Backend,
   DT,
@@ -50,6 +62,10 @@ export function offset(id: WheelId, size: RobotConfig) {
 export const degrees = (n: number) => (n * 180) / Math.PI
 export const linear = (s: State) => Math.hypot(s.velocity.x, s.velocity.y)
 export const angular = (s: State) => degrees(s.velocity.turn)
+export const telemetryText = (value: string) =>
+  /^-?\d+\.\d{5,}$/.test(value) && Math.abs(Number(value)) < 1e9 && Math.abs(Number(value)) >= 0.001
+    ? Number(value).toFixed(3)
+    : value
 export const format = (n: number, d = 2) => Number(n.toFixed(d)).toFixed(d)
 
 export const sim = new Simulation()
@@ -71,6 +87,7 @@ export const layers = {
   wheels: 'Wheel rates',
   bounds: 'Bounding box',
   scale: 'Field scale',
+  landmarks: 'Starts, zones and IDs',
   wire: 'Collider wireframes',
   boundaries: 'Rigid-body bounds',
   center: 'Center of mass',
@@ -89,10 +106,31 @@ export const panels = [
   'Configuration',
   'Trajectory',
   'Physics',
+  'Link',
+  'Practice',
 ] as const
 export type Panel = (typeof panels)[number]
 type Status = 'Ready' | 'Running' | 'Paused'
+export const navigationLayers = {
+  planned: true,
+  driven: true,
+  estimate: true,
+  poses: true,
+  controls: true,
+  error: true,
+  hits: true,
+  compare: true,
+}
 interface Workspace {
+  preview: Trajectory | null
+  trace: Trace | null
+  comparison: Run | null
+  navigationLayers: typeof navigationLayers
+  practiceLog: CompetitionEvent[]
+  environment: Environment | null
+  landmarks: boolean
+  javaControl: boolean
+  highlight: string
   review: Run | null
   clip: Run | null
   capturing: boolean
@@ -161,6 +199,15 @@ function storedTheme() {
   }
 }
 export const useStudio = create<Workspace>(() => ({
+  preview: null,
+  trace: null,
+  comparison: null,
+  navigationLayers,
+  environment: null,
+  practiceLog: [],
+  landmarks: false,
+  javaControl: false,
+  highlight: '',
   review: null,
   clip: null,
   capturing: false,
@@ -240,7 +287,25 @@ export function toggle(
 let last = 0,
   lastPublish = 0
 
+let demo = false
+export function startRelay(doc: RobotDefinition) {
+  playback('reset')
+  demo = true
+  startCapture(doc)
+  playback('play')
+}
+export function timedPractice(timed: boolean) {
+  const env = useStudio.getState().environment
+  if (!env || !supported(env)) return
+  playback('reset')
+  sim.setRules(competition(env, sim.size, timed))
+  publish()
+}
 function issue() {
+  if (demo) {
+    driveRelay(sim)
+    return
+  }
   if (scenario) {
     const segments = scenarios[scenario]
     const cmd = segments && script(segments, sim.state.tick)
@@ -248,7 +313,10 @@ function issue() {
       sim.pause()
       return
     }
-    sim.setInput(cmd)
+    if (sim.state.practice?.period === 'Auto') {
+      const wheels = wheelRates(cmd, sim.size)
+      sim.setPowers(mapWheels((i) => (wheels[i] * sim.size.ratio) / sim.size.motorSpeed))
+    } else sim.setInput(cmd)
     return
   }
   const { zone, sensitivity, slow, field } = useStudio.getState()
@@ -259,8 +327,18 @@ let historyDirty = false
 const costs = new Float64Array(60)
 let stepMs = 0
 let recent: string[] = []
-function record(s: State) {
-  if (capture && !capture.append(s)) stopCapture('Recording reached its storage limit.')
+function record(s: State, sample?: TrackPoint) {
+  const events = s.practice?.events
+  if (events?.length)
+    update((st) => ({ practiceLog: [...events].reverse().concat(st.practiceLog).slice(0, 64) }))
+  if (demo) {
+    if (s.tick < 330) driveRelay(sim)
+    else {
+      demo = false
+      sim.setInput(ZERO)
+    }
+  }
+  if (capture && !capture.append(s, sample)) stopCapture('Recording reached its storage limit.')
   for (const e of s.physics?.collisions ?? [])
     recent = [
       `${(s.tick / HZ).toFixed(3)} s · ${e.a} / ${e.b} · ${e.started ? 'enter' : 'exit'}`,
@@ -278,6 +356,7 @@ function record(s: State) {
     history.record(s)
     historyDirty = true
   }
+  if (s.practice?.period === 'Complete') stopCapture()
   if (scenario) issue()
 }
 function publish() {
@@ -297,7 +376,37 @@ function publish() {
   })
   historyDirty = false
 }
+// Link takes manual steps only. Local controls must relinquish the session before
+// changing the clock, simulation world, or input source.
+let cancelLink: (() => void) | undefined
+export function takeControl(cancel: () => void) {
+  playback('pause')
+  cancelLink = cancel
+  update({ javaControl: true })
+  return {
+    reset() {
+      resetRun()
+      publish()
+    },
+    recordTick(sample?: TrackPoint) {
+      record(sim.state, sample)
+      if (performance.now() - lastPublish >= 32) {
+        last = performance.now()
+        publish()
+      }
+    },
+    release() {
+      if (cancelLink !== cancel) return
+      cancelLink = undefined
+      update({ javaControl: false })
+      neutral()
+      update({ status: 'Paused' })
+      publish()
+    },
+  }
+}
 function sync() {
+  if (cancelLink) return
   const now = performance.now()
   if (sim.running) {
     sim.advance(Math.min((now - last) / 1000, 0.25), record)
@@ -319,18 +428,26 @@ export function clearHistory() {
   historyDirty = true
   publish()
 }
+function resetRun() {
+  update({ trace: null })
+  demo = false
+  update({ practiceLog: [] })
+  stopCapture()
+  scenario = ''
+  metrics = new Metrics()
+  neutral()
+  sim.reset()
+  recent = []
+  stepMs = 0
+  history.clear()
+  historyDirty = true
+}
 export function playback(action: 'play' | 'pause' | 'step' | 'reset') {
+  cancelLink?.()
   sync()
+  if (sim.state.practice?.period === 'Complete' && action !== 'reset') return
   if (action === 'reset') {
-    stopCapture()
-    scenario = ''
-    metrics = new Metrics()
-    neutral()
-    sim.reset()
-    recent = []
-    stepMs = 0
-    history.clear()
-    historyDirty = true
+    resetRun()
   } else if (action === 'pause') {
     sim.pause()
     neutral()
@@ -364,8 +481,14 @@ export function setSpeed(speed: Speed) {
   update({ speed })
 }
 export function configure(config: RobotConfig, backend?: Backend | null) {
+  cancelLink?.()
   stopCapture()
   sim.configure(config, backend)
+  const env = useStudio.getState().environment
+  if (backend === undefined && env && supported(env))
+    sim.setRules(competition(env, sim.size, false))
+  demo = false
+  update({ practiceLog: [] })
   scenario = ''
   metrics = new Metrics()
   neutral()
@@ -376,19 +499,35 @@ export function configure(config: RobotConfig, backend?: Backend | null) {
   update({ size: sim.size, status: 'Ready' })
   publish()
 }
-export async function switchWorld(config: RobotConfig, spec: PhysicsSpec | null) {
+export async function switchWorld(
+  config: RobotConfig,
+  spec: PhysicsSpec | null,
+  environment = useStudio.getState().environment,
+) {
   if (useStudio.getState().loading) return false
   playback('pause')
   update({ loading: true, problem: '' })
   try {
     let backend: Backend | null = null
+    if (environment) spec ??= defaults(config)
     if (spec) {
       const engine = await import('@twin/physics')
       await engine.initialize()
-      backend = new engine.RapierBackend(spec, () => performance.now())
+      backend = new engine.RapierBackend(spec, () => performance.now(), environment ?? undefined)
     }
     configure(config, backend)
-    update({ physical: spec, loading: false })
+    if (environment && supported(environment))
+      sim.setRules(competition(environment, sim.size, false))
+    update({
+      physical: spec,
+      environment,
+      loading: false,
+      snapshot: sim.state,
+      panel:
+        useStudio.getState().panel === 'Practice' && !environment
+          ? 'Telemetry'
+          : useStudio.getState().panel,
+    })
     return true
   } catch (e) {
     update({ loading: false, problem: `Could not start physics. ${String(e)}` })
@@ -396,7 +535,11 @@ export async function switchWorld(config: RobotConfig, spec: PhysicsSpec | null)
   }
 }
 export function resize(size: Dimensions) {
-  configure(resized(sim.size, size))
+  try {
+    configure(resized(sim.size, size))
+  } catch (error) {
+    update({ problem: String(error) })
+  }
 }
 export function zeroIMU() {
   sync()
@@ -471,6 +614,7 @@ export function connect() {
       reviewTick(performance.now())
       return
     }
+    if (cancelLink) return
     sync()
     if (last - polled >= 15) {
       poll()
@@ -497,6 +641,11 @@ export function connect() {
       document.querySelector('dialog[open]')
     )
       return
+    if (
+      e.target instanceof HTMLSelectElement &&
+      e.target.closest('[aria-label="Local Java runtime"]')
+    )
+      return
     const key = e.key.toLowerCase()
     if (key === ' ' && e.target instanceof HTMLInputElement) return
     if (key === ' ' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible'))
@@ -517,6 +666,12 @@ export function connect() {
       if (key === 'home') camera('home')
       return
     }
+    if (cancelLink) {
+      if (e.target instanceof HTMLSelectElement) return
+      if (key === ' ') playback('pause')
+      if (key === 'r') playback('reset')
+      return
+    }
     if (key === 'i') zeroIMU()
     if (key === 'v') update({ field: !useStudio.getState().field })
     if (!scenario && ['w', 'a', 's', 'd', 'q', 'e', 'shift'].includes(key)) {
@@ -533,6 +688,7 @@ export function connect() {
     if (held.delete(e.key.toLowerCase())) input()
   }
   const blur = () => {
+    cancelLink?.()
     focused = false
     if (useStudio.getState().review) {
       update({ playing: false })
@@ -572,6 +728,7 @@ export function connect() {
   window.addEventListener('keyup', keyup)
   window.addEventListener('blur', blur)
   return () => {
+    cancelLink?.()
     clearInterval(timer)
     sim.dispose()
     window.removeEventListener('focus', focus)
@@ -589,17 +746,28 @@ let capture: Capture | null = null
 let reviewSamples: Sample[] = []
 let saved: Pick<
   Workspace,
-  'size' | 'snapshot' | 'physical' | 'history' | 'recent' | 'selected' | 'problem'
+  'environment' | 'size' | 'snapshot' | 'physical' | 'history' | 'recent' | 'selected' | 'problem'
 > | null = null
 let anchor = 0,
   playTime = 0
-export function startCapture(doc: RobotDefinition) {
-  const { physical } = useStudio.getState()
-  capture = new Capture({ ...doc, physics: physical ?? undefined }, sim.engine, sim.state)
+export function annotateJava(item: Omit<JavaEntry, 'index'>) {
+  if (capture && !capture.annotate(item)) stopCapture('Recording reached its storage limit.')
+}
+export function startCapture(doc: RobotDefinition, java?: JavaRun, auto?: Trace) {
+  const { physical, environment } = useStudio.getState()
+  capture = new Capture(
+    { ...doc, physics: physical ?? undefined },
+    sim.engine,
+    sim.state,
+    java,
+    environment ?? undefined,
+    auto,
+  )
   update({ capturing: true, clip: null, problem: '' })
 }
 export function stopCapture(message = '') {
   if (!capture) return
+  if (!capture.finish()) message = 'Recording reached its storage limit.'
   update({ capturing: false, clip: capture.run, problem: message })
   capture = null
 }
@@ -607,12 +775,15 @@ export function showRun(run: Run) {
   if (!saved) {
     playback('pause')
     stopCapture()
-    const { size, snapshot, physical, history, recent, selected, problem } = useStudio.getState()
-    saved = { size, snapshot, physical, history, recent, selected, problem }
+    const { environment, size, snapshot, physical, history, recent, selected, problem } =
+      useStudio.getState()
+    saved = { environment, size, snapshot, physical, history, recent, selected, problem }
   }
   reviewSamples = run.frames.filter((s) => s.tick % 6 === 0).map(channels)
   update({
     review: run,
+    comparison: null,
+    environment: run.environment ?? null,
     clip: run,
     focusBody: 'chassis',
     selected: 'robot',
@@ -627,7 +798,14 @@ export function showRun(run: Run) {
 }
 export function leaveReview() {
   if (!saved) return
-  update({ ...saved, review: null, markers: [], playing: false, camera: { action: 'home' } })
+  update({
+    ...saved,
+    review: null,
+    comparison: null,
+    markers: [],
+    playing: false,
+    camera: { action: 'home' },
+  })
   saved = null
   reviewSamples = []
   last = performance.now()
@@ -639,7 +817,9 @@ export function scrub(index: number, playing = false) {
   const snapshot = seek(review, cursor)
   const first = review.frames[0]?.tick ?? 0
   const count = Math.floor(snapshot.tick / 6) - Math.floor((first - 1) / 6)
-  const rows = reviewSamples.slice(0, count)
+  const rows = review.stride
+    ? reviewSamples.filter((row) => row.time_s <= snapshot.tick / HZ)
+    : reviewSamples.slice(0, count)
   let lo = 0,
     hi = markers.length
   while (lo < hi) {
@@ -650,7 +830,10 @@ export function scrub(index: number, playing = false) {
   const recent = markers
     .slice(Math.max(0, lo - 32), lo)
     .reverse()
-    .map((m) => `${(m.index / HZ).toFixed(3)} s · ${m.label}`)
+    .map(
+      (m) =>
+        `${(((review.frames[m.index]?.tick ?? first) - first) / HZ).toFixed(3)} s · ${m.label}`,
+    )
   update({
     cursor,
     snapshot,
@@ -679,9 +862,15 @@ function reviewTick(now: number) {
   const { playing, rate } = useStudio.getState()
   if (!playing || now - lastPublish < 32) return
   lastPublish = now
-  scrub(anchor + ((now - playTime) * rate * HZ) / 1000, true)
+  const run = useStudio.getState().review
+  if (!run) return
+  const tick = (run.frames[anchor]?.tick ?? 0) + ((now - playTime) * rate * HZ) / 1000
+  const cursor = run.frames.findLastIndex((f) => f.tick <= tick)
+  scrub(cursor, true)
 }
 export function presentation() {
   const { review, snapshot } = useStudio.getState()
-  return review ? snapshot : sim.sample()
+  if (!review) return sim.sample()
+  const { pose, angles, physics } = snapshot
+  return { pose, angles, joints: physics?.joints }
 }

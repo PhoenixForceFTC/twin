@@ -66,15 +66,14 @@ export const setBuild = useBuild.setState
 export const current = useBuild.getState
 export const failure = (err: unknown) =>
   setBuild({ error: err instanceof Error ? err.message : String(err), note: '' })
-export function withProfile(profile: RobotDefinition['config']) {
-  const { active } = current()
+export function withProfile(profile: RobotDefinition['config'], active = current().active) {
   const motors = { ...profile.motors }
   for (const id of ids) motors[active.doc.wheels[id].motor] = profile.motors[id]
   return validateDefinition({ ...active.doc, config: { ...profile, motors } })
 }
 export function enterBuild() {
-  stopCapture()
   playback('pause')
+  stopCapture()
   const { active } = current()
   const doc = {
     ...withProfile(sim.size),
@@ -103,8 +102,11 @@ export function enterBuild() {
   })
 }
 let ticket = 0
+let pendingImport: AbortController | undefined
 export function cancel() {
   ticket++
+  pendingImport?.abort()
+  pendingImport = undefined
   setBuild({ busy: '' })
 }
 export function discard() {
@@ -164,6 +166,7 @@ export function edit(patch: Partial<RobotDefinition>) {
   if (current().busy) cancel()
   const { doc, past, model } = current()
   const next = { ...doc, ...patch }
+  if ('physics' in patch) next.edits = unbind(next)
   if (model && (patch.edits || patch.alignment)) {
     try {
       layout(model, next)
@@ -180,6 +183,16 @@ export function edit(patch: Partial<RobotDefinition>) {
     error: '',
     note: '',
   })
+}
+// Deleting a joint returns its CAD parts to the body.
+function unbind(d: RobotDefinition) {
+  const joints = new Set(d.physics?.links.map((j) => j.id))
+  if (Object.values(d.edits).every((e) => e.link === undefined || joints.has(e.link)))
+    return d.edits
+  const edits: RobotDefinition['edits'] = {}
+  for (const [id, { link, ...rest }] of Object.entries(d.edits))
+    edits[id] = link === undefined || joints.has(link) ? { ...rest, link } : rest
+  return edits
 }
 export function undo(redo = false) {
   if (current().busy) cancel()
@@ -254,18 +267,21 @@ export function mayReplace() {
   )
 }
 export async function receive(
-  read: (progress: (text: string) => void) => Promise<Project>,
+  read: (progress: (text: string) => void, signal: AbortSignal) => Promise<Project>,
   stage: Step = 'Configure',
 ) {
   if (!mayReplace()) return
   const request = ++ticket
+  pendingImport?.abort()
+  const controller = new AbortController()
+  pendingImport = controller
   const progress = (busy: string) => {
     if (request === ticket) setBuild({ busy, error: '', note: '' })
   }
   progress('Reading file…')
   let project: Project | undefined
   try {
-    project = await read(progress)
+    project = await read(progress, controller.signal)
     if (request !== ticket) {
       if (project.model) release(project.model.root)
       return
@@ -279,6 +295,8 @@ export async function receive(
       setBuild({ busy: '' })
       failure(e)
     }
+  } finally {
+    if (pendingImport === controller) pendingImport = undefined
   }
 }
 function resetWheels(doc: RobotDefinition) {

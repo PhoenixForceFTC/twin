@@ -74,17 +74,89 @@ test('import, align, bind wheels, save, run, restore and transfer', async ({
   const other = await browser.newPage({ baseURL: String(info.project.use.baseURL) })
   try {
     await entry(other)
-    await other
-      .getByLabel('Robot file')
-      .setInputFiles({
-        name: 'transfer.twin',
-        mimeType: 'application/octet-stream',
-        buffer: await (await import('node:fs/promises')).readFile(file),
-      })
+    await other.getByLabel('Robot file').setInputFiles({
+      name: 'transfer.twin',
+      mimeType: 'application/octet-stream',
+      buffer: await (await import('node:fs/promises')).readFile(file),
+    })
     await expect(other.getByLabel('Robot name')).toHaveValue('Workshop')
     await press(other, 'Simulate')
     await press(other, 'Apply & simulate')
     await expect(other.getByTestId('Position Y')).toHaveText('0.000')
+    expect(await other.pageErrors()).toEqual([])
+  } finally {
+    await other.close()
+  }
+})
+
+test('imports STEP, keeps its original bytes, and restores named parts', async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(80000)
+  await entry(page)
+  const picker = page.getByLabel('Robot file')
+  await expect(picker).toHaveAttribute('accept', /\.step,\.stp/)
+  const original = 'apps/studio/fixtures/workbench.step'
+  const fs = await import('node:fs/promises')
+  const source = await fs.readFile(original)
+  await picker.setInputFiles({
+    name: 'Workbench.STEP',
+    mimeType: 'application/step',
+    buffer: source,
+  })
+  await expect(page.getByTitle('Fixture Rail', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('0.4000 × 0.5000 × 0.1000 m')).toBeVisible()
+  await page.getByTitle('Fixture Rail', { exact: true }).first().click()
+  await fill(page, 'Part name', 'Top rail')
+  await page.screenshot({ path: info.outputPath('step-align.png') })
+
+  page.once('dialog', (dialog) => dialog.accept())
+  await picker.setInputFiles('apps/studio/fixtures/invalid.step')
+  await expect(page.getByRole('alert')).toContainText('Invalid STEP header')
+  await expect(page.getByTitle('Top rail', { exact: true })).toBeVisible()
+
+  await press(page, 'Save')
+  await expect(page.getByText('Saved in this browser.')).toBeVisible()
+  const download = page.waitForEvent('download')
+  await press(page, 'Export')
+  const archive = await fs.readFile(await (await download).path())
+  expect(archive.subarray(12 + archive.readUInt32LE(8))).toEqual(source)
+
+  await press(page, 'Simulate')
+  await press(page, 'Apply & simulate')
+  await page.keyboard.down('w')
+  await expect(page.getByTestId('Position Y')).not.toHaveText('0.000')
+  await page.keyboard.up('w')
+
+  await page.reload()
+  await press(page, 'Build')
+  await press(page, 'Library')
+  await page.getByRole('button', { name: /Workbench\.STEP/ }).click()
+  await expect(page.getByText('Loaded from this browser.')).toBeVisible()
+  await press(page, 'Assembly')
+  await expect(page.getByTitle('Top rail', { exact: true })).toBeVisible()
+
+  const other = await browser.newPage({ baseURL: String(info.project.use.baseURL) })
+  try {
+    await entry(other)
+    const drop = await other.evaluateHandle(
+      (bytes) => {
+        const data = new DataTransfer()
+        data.items.add(new File([new Uint8Array(bytes)], 'workbench.stp'))
+        return data
+      },
+      [...source],
+    )
+    await other.locator('main').dispatchEvent('drop', { dataTransfer: drop })
+    await expect(other.getByTitle('Fixture Rail', { exact: true }).first()).toBeVisible()
+    other.once('dialog', (dialog) => dialog.accept())
+    await other.getByLabel('Robot file').setInputFiles({
+      name: 'transfer.twin',
+      mimeType: 'application/octet-stream',
+      buffer: archive,
+    })
+    await expect(other.getByTitle('Top rail', { exact: true })).toBeVisible()
     expect(await other.pageErrors()).toEqual([])
   } finally {
     await other.close()

@@ -80,7 +80,9 @@ export function Imported({
   }, [assembly, build, selected, part])
   useEffect(() => () => outline?.dispose(), [outline])
   useFrame(() => {
-    if (!build) assembly.animate(presentation().angles)
+    if (build) return
+    const sample = presentation()
+    assembly.animate(sample.angles, sample.joints)
   })
   function pick(e: ThreeEvent<MouseEvent>) {
     e.stopPropagation()

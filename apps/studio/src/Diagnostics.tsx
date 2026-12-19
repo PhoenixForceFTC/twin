@@ -1,3 +1,4 @@
+import { NavigationOverlay } from './NavigationOverlay'
 import { Html, Line, Edges } from '@react-three/drei'
 import { FIELD } from '@twin/core'
 import { memo, useMemo } from 'react'
@@ -48,16 +49,21 @@ function Trail() {
   return points.length >= 2 ? <Path points={points} /> : null
 }
 function Scale() {
-  const step = FIELD / 6
+  const field = useStudio((s) => s.environment?.field)
+  const side = field?.side ?? FIELD
+  const step = side / (field?.tiles ?? 6)
   return (
     <group>
-      {[-2, -1, 0, 1, 2].flatMap((n) =>
+      {Array.from(
+        { length: (field?.tiles ?? 6) - 1 },
+        (_, i) => i + 1 - (field?.tiles ?? 6) / 2,
+      ).flatMap((n) =>
         [true, false].map((x) => (
           <Html
             zIndexRange={[1, 0]}
             key={String(x) + n}
             center
-            position={x ? [n * step, 0.19, FIELD / 2] : [-FIELD / 2, 0.19, -n * step]}
+            position={x ? [n * step, 0.19, side / 2] : [-side / 2, 0.19, -n * step]}
             style={{ pointerEvents: 'none' }}
           >
             <span className={s.coordinate}>
@@ -66,12 +72,12 @@ function Scale() {
           </Html>
         )),
       )}
-      <mesh position={[0, 0.02, FIELD / 2 - 0.46]}>
+      <mesh position={[0, 0.02, side / 2 - 0.46]}>
         <boxGeometry args={[1, 0.01, 0.015]} />
         <meshBasicMaterial color={paper} />
       </mesh>
       {[-0.5, 0.5].map((x) => (
-        <mesh key={x} position={[x, 0.02, FIELD / 2 - 0.46]}>
+        <mesh key={x} position={[x, 0.02, side / 2 - 0.46]}>
           <boxGeometry args={[0.012, 0.01, 0.09]} />
           <meshBasicMaterial color={paper} />
         </mesh>
@@ -79,7 +85,7 @@ function Scale() {
       <Html
         zIndexRange={[1, 0]}
         center
-        position={[0, 0.02, FIELD / 2 - 0.59]}
+        position={[0, 0.02, side / 2 - 0.59]}
         style={{ pointerEvents: 'none' }}
       >
         <span className={s.coordinate}>1 m</span>
@@ -88,10 +94,11 @@ function Scale() {
   )
 }
 export function FieldLayers() {
-  const trail = useStudio((s) => s.trail),
+  const trail = useStudio((s) => s.trail && !(s.review ? s.review.auto : s.preview)),
     scale = useStudio((s) => s.scale)
   return (
     <>
+      <NavigationOverlay />
       {trail && <Trail />}
       {scale && <Scale />}
     </>

@@ -1,3 +1,4 @@
+import { Course } from './Course'
 import { presentation } from './studio'
 import { PhysicalScene } from './PhysicalScene'
 import { Bench, Imported } from './Assembly'
@@ -70,7 +71,7 @@ function Shadow({
     </mesh>
   )
 }
-function Field() {
+export function Sandbox() {
   const rails = useMemo(perimeter, [])
   const map = useMemo(floorMap, [])
   useEffect(
@@ -143,7 +144,10 @@ function Robot() {
           (current.snapshot !== prev.snapshot &&
             (current.status !== 'Running' ||
               current.snapshot.angles.some((angle, i) => angle !== prev.snapshot.angles[i]) ||
-              prev.snapshot.rates.some((rate) => rate !== 0)))
+              prev.snapshot.rates.some((rate) => rate !== 0) ||
+              current.snapshot.physics?.joints.some(
+                (j, i) => j.position !== prev.snapshot.physics?.joints[i]?.position,
+              )))
         )
           invalidate()
       }),
@@ -461,6 +465,8 @@ function Orientation() {
 
 function World() {
   const build = useStudio((s) => s.building)
+  const env = useStudio((s) => s.environment)
+  const pitch = env ? env.field.side / env.field.tiles : FIELD / 6
   const grid = useStudio((s) => s.grid)
   const clean = useStudio((s) => s.clean)
   const axes = useStudio((s) => s.axes && !s.clean)
@@ -475,9 +481,9 @@ function World() {
         <Grid
           position-y={build ? -0.001 : -0.065}
           args={[50, 50]}
-          cellSize={build ? 0.05 : FIELD / 12}
+          cellSize={build ? 0.05 : pitch / 2}
           cellColor="#343330"
-          sectionSize={build ? 0.25 : FIELD / 6}
+          sectionSize={build ? 0.25 : pitch}
           sectionColor="#45433f"
           sectionThickness={1.1}
           fadeDistance={15}
@@ -494,7 +500,14 @@ function World() {
           ))}
         </group>
       )}
-      {!build && <Field />}
+      {!build &&
+        (env ? (
+          <group onClick={pick('field')}>
+            <Course env={env} />
+          </group>
+        ) : (
+          <Sandbox />
+        ))}
       {!build && !clean && <FieldLayers />}
       <Robot />
       <PhysicalScene />

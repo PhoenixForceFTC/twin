@@ -15,6 +15,8 @@ export interface NodeEdit {
   hidden?: boolean
   frame?: Frame
   role?: Role
+  /** Physics link ID. The part follows that joint body, modeled at joint position zero. */
+  link?: string
 }
 export interface AssemblyNode {
   id: string
@@ -142,7 +144,8 @@ export function validateDefinition(value: unknown): RobotDefinition {
   if (d.physics !== undefined) validatePhysics(d.physics)
   frame(d.alignment)
   check(d.edits && typeof d.edits === 'object' && !Array.isArray(d.edits), 'Missing assembly edits')
-  const seen = new Map<string, { depth: number; spinning: boolean }>()
+  const seen = new Map<string, { depth: number; spinning: boolean; linked: boolean }>()
+  const joints = new Set(d.physics?.links.map((j) => j.id))
   const a = d.asset
   if (a !== null) {
     check(
@@ -167,7 +170,8 @@ export function validateDefinition(value: unknown): RobotDefinition {
           typeof n.mesh === 'boolean',
         'Invalid or duplicate assembly ID',
       )
-      const parent = n.parent === null ? { depth: 0, spinning: false } : seen.get(n.parent)
+      const parent =
+        n.parent === null ? { depth: 0, spinning: false, linked: false } : seen.get(n.parent)
       check(parent && parent.depth < 64, 'Broken or deeply nested assembly')
       const e = d.edits[n.id]
       if (e !== undefined) {
@@ -182,11 +186,23 @@ export function validateDefinition(value: unknown): RobotDefinition {
         if (e.role !== undefined) {
           check(e.role === 'chassis' || ids.includes(e.role), 'Unknown component role')
           check(!parent.spinning, 'Unassign the parent wheel before mapping its children')
+          check(
+            e.role === 'chassis' || !(parent.linked || e.link !== undefined),
+            'Wheels cannot move with a joint',
+          )
+        }
+        if (e.link !== undefined) {
+          check(
+            typeof e.link === 'string' && joints.has(e.link),
+            'Bound joint missing from Physics',
+          )
+          check(!parent.spinning, 'Parts inside a wheel cannot move with a joint')
         }
       }
       seen.set(n.id, {
         depth: parent.depth + 1,
         spinning: parent.spinning || !!(e?.role && e.role !== 'chassis'),
+        linked: parent.linked || e?.link !== undefined,
       })
     }
   }

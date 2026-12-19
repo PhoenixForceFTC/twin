@@ -5,6 +5,8 @@ import { enterBuild, setBuild } from './builder'
 import s from './Physics.module.css'
 function Actuator({ j, value }: { j: Link; value: JointState }) {
   const [, refresh] = useReducer((n) => n + 1, 0)
+  const period = useStudio((s) => s.snapshot.practice?.period)
+  const locked = period !== undefined && period !== 'Free' && period !== 'Teleop'
   const draft = sim.actuatorCommand(j.id)
   const unit = j.kind === 'prismatic' ? 'm' : 'rad'
   const motor = j.drive === 'motor'
@@ -17,6 +19,7 @@ function Actuator({ j, value }: { j: Link; value: JointState }) {
         {motor ? 'Power' : 'Target'}
         <input
           type="range"
+          disabled={locked}
           aria-label={`${j.name} command`}
           min={motor ? -1 : 0}
           max="1"
@@ -40,6 +43,7 @@ function Actuator({ j, value }: { j: Link; value: JointState }) {
       )}
       <button
         type="button"
+        disabled={locked}
         onClick={() => {
           sim.setActuator(j.id, 0)
           refresh()

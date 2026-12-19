@@ -9,6 +9,7 @@ export interface Model {
   triangles: number
 }
 export const maxBytes = 48 * 1024 * 1024
+export const isStep = (name: string) => /\.(step|stp)$/i.test(name)
 const magic = 0x46546c67
 const jsonChunk = 0x4e4f534a
 function binary(json: unknown, bin: Uint8Array) {
@@ -265,9 +266,7 @@ export function objects(root: Object3D) {
   })
   return nodes
 }
-export async function loadModel(bytes: ArrayBuffer, name: string): Promise<Model> {
-  if (!/\.(glb|gltf)$/i.test(name))
-    throw new Error('Choose .glb, embedded .gltf or a .twin package')
+async function loadGltf(bytes: ArrayBuffer) {
   let checked: ReturnType<typeof inspect>
   try {
     checked = inspect(bytes)
@@ -280,10 +279,26 @@ export async function loadModel(bytes: ArrayBuffer, name: string): Promise<Model
   const manager = new LoadingManager().setURLModifier(() => {
     throw new Error('External resources are blocked')
   })
+  const { scene: root } = await new GLTFLoader(manager).parseAsync(data, '')
+  return { root, triangles }
+}
+export async function loadModel(
+  bytes: ArrayBuffer,
+  name: string,
+  signal?: AbortSignal,
+): Promise<Model> {
+  const step = isStep(name)
+  if (!step && !/\.(glb|gltf)$/i.test(name))
+    throw Error('Choose a STEP, GLB, embedded glTF or .twin file')
+  requireAsset(bytes.byteLength <= maxBytes, 'Model exceeds 48 MiB. Export a simplified assembly.')
+  signal?.throwIfAborted()
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   const id = Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join('')
-  const { scene: root } = await new GLTFLoader(manager).parseAsync(data, '')
+  const { root, triangles } = step
+    ? await (await import('./step.ts')).loadStep(bytes, signal)
+    : await loadGltf(bytes)
   try {
+    signal?.throwIfAborted()
     const nodes: AssemblyNode[] = []
     const keys = new Map<Object3D, string>()
     root.updateMatrixWorld(true)

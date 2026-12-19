@@ -1,0 +1,55 @@
+plugins { id 'java' }
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+
+jar {
+    manifest { attributes 'Main-Class': 'twin.link.Server' }
+}
+
+// Dependency-free Java checks. The separate Node suite exercises the packaged runtime.
+sourceSets {
+    runtimeTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+tasks.register('checkRuntime', JavaExec) {
+    classpath = sourceSets.runtimeTest.runtimeClasspath
+    mainClass = 'twin.link.RuntimeTest'
+    enableAssertions = true
+}
+test {
+    dependsOn checkRuntime
+}
+
+// Build upstream Core with the worker clock. Keep the companion self-contained.
+repositories { mavenCentral() }
+configurations { pedroSources }
+dependencies { pedroSources 'com.pedropathing:core:3.0.1:sources@jar' }
+
+def pedro = tasks.register('pedroCore', Sync) {
+    def archive = configurations.pedroSources
+    inputs.files(archive)
+    def expected = '0d6bd6c6073410db615dcf312395d832b78148275f470d9c21b791d3ea43cf38'
+    inputs.property('sha256', expected)
+    from({
+        def file = archive.singleFile
+        def hash = java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString()
+        if (hash != expected) throw new GradleException('Pedro Core 3.0.1 source checksum mismatch')
+        zipTree(file)
+    }) {
+        include 'com/pedropathing/**/*.java'
+        filteringCharset = 'UTF-8'
+        filter { line -> line.replace('System.nanoTime()', 'twin.link.SimClock.nanos()') }
+    }
+    into layout.buildDirectory.dir('generated/pedro')
+}
+sourceSets.main.java.srcDir(pedro)

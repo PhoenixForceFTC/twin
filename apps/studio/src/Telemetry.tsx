@@ -1,10 +1,13 @@
+import { PracticePanel } from './Practice'
 import { PhysicsPanel } from './PhysicsPanel'
 import { HZ, channels } from '@twin/core'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Configuration, Driver, Motors, Trajectory } from './Instruments'
 import t from './Instruments.module.css'
 import {
+  Flag,
   Activity,
+  Plug,
   Gamepad2,
   Route,
   Settings2,
@@ -29,6 +32,8 @@ import {
   wheelIds,
 } from './studio'
 import s from './Studio.module.css'
+
+const LinkPanel = lazy(() => import('./LinkPanel'))
 
 function time(tick: number) {
   const ms = Math.floor((tick * 1000) / HZ)
@@ -121,7 +126,7 @@ function download() {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-const icons = [Activity, Component, Gamepad2, Settings2, Route]
+const icons = [Activity, Component, Gamepad2, Settings2, Route, Activity, Plug, Flag]
 export function Telemetry() {
   const [range, setRange] = useState(5)
   const [large, setLarge] = useState(false)
@@ -205,11 +210,13 @@ export function Telemetry() {
           style={{
             height: large
               ? '37vh'
-              : panel === 'Configuration'
-                ? 294
-                : panel === 'Motors' || panel === 'Physics'
-                  ? 168
-                  : 132,
+              : panel === 'Link'
+                ? 248
+                : panel === 'Configuration'
+                  ? 294
+                  : panel === 'Motors' || panel === 'Physics' || panel === 'Practice'
+                    ? 168
+                    : 132,
           }}
         >
           {panel === 'Telemetry' && <Charts range={range} />}
@@ -217,6 +224,12 @@ export function Telemetry() {
           {panel === 'Driver Station' && <Driver />}
           {panel === 'Configuration' && <Configuration />}
           {panel === 'Physics' && <PhysicsPanel />}
+          {panel === 'Practice' && <PracticePanel />}
+          {panel === 'Link' && (
+            <Suspense fallback={<span role="status">Loading Link…</span>}>
+              <LinkPanel />
+            </Suspense>
+          )}
           {panel === 'Trajectory' && <Trajectory />}
         </div>
       )}
@@ -225,7 +238,7 @@ export function Telemetry() {
 }
 function InlineClock() {
   const tick = useStudio((s) => s.snapshot.tick)
-  return <span>{time(tick)}</span>
+  return <span data-testid="inline-clock">{time(tick)}</span>
 }
 function Charts({ range }: { range: number }) {
   const state = useStudio((s) => s.snapshot)

@@ -205,3 +205,17 @@ it('splits the acceleration budget on a reversal within one tick', () => {
   // At 4/120 m/s it takes two thirds of a tick to brake to zero at 6 m/s².
   expect(sim.step().velocity.y).toBeCloseTo((-4 * DT) / 3, 10)
 })
+
+it('cuts pending and visible external drive without taking a tick or changing stored frames', () => {
+  const sim = new Simulation()
+  sim.setPowers([1, 1, 1, 1])
+  sim.start()
+  sim.advance(12 * DT)
+  const frame = sim.state
+  sim.neutralizeDrive()
+  expect(sim.running).toBe(false)
+  expect(frame.powers).toEqual([1, 1, 1, 1])
+  expect(sim.state).toEqual({ ...frame, powers: [0, 0, 0, 0], command: { x: 0, y: 0, turn: 0 } })
+  expect(sim.hardware.motors.every((m) => m.power === 0)).toBe(true)
+  expect(sim.step().powers).toEqual([0, 0, 0, 0])
+})

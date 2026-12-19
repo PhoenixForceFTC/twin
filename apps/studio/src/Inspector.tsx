@@ -85,6 +85,7 @@ export function Inspector() {
   const part = useStudio((s) => s.selected),
     state = useStudio((s) => s.snapshot),
     size = useStudio((s) => s.size)
+  const course = useStudio((s) => s.environment?.field)
   const field = part === 'field',
     wheel = isWheel(part)
   const Icon = field
@@ -105,7 +106,11 @@ export function Inspector() {
   const dx = p.x * c - p.y * sin,
     dy = p.x * sin + p.y * c
   const dims = field
-    ? { width: FIELD, length: FIELD, height: WALL_HEIGHT }
+    ? {
+        width: course?.side ?? FIELD,
+        length: course?.side ?? FIELD,
+        height: course?.wallHeight ?? WALL_HEIGHT,
+      }
     : wheel
       ? { width: 0.064, length: 2 * size.radius, height: 2 * size.radius }
       : part === 'chassis'
@@ -132,7 +137,7 @@ export function Inspector() {
             {part === 'robot' ? size.name : titles[part]}
             <small>
               {field
-                ? 'Sandbox field'
+                ? (course?.name ?? 'Sandbox field')
                 : wheel
                   ? 'Mecanum wheel'
                   : part === 'robot'

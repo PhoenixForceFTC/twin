@@ -1,3 +1,4 @@
+import type { Pose } from './drive.ts'
 import type { Vector } from './definition.ts'
 import type { PhysicsSpec, Quaternion, Volume, BodyState } from './physics.ts'
 import { triple, within, requireValid } from './physics.ts'
@@ -230,12 +231,12 @@ export function orientation([x, y, z]: Vector) {
     axisRotation([0, 0, 1], z),
   )
 }
-export function restBodies(p: PhysicsSpec) {
+export function restBodies(p: PhysicsSpec, start?: Pose) {
   const rest: BodyState[] = [
     {
       id: 'chassis',
-      position: [0, 0, 0],
-      rotation: [0, 0, 0, 1],
+      position: start ? [start.x, start.y, 0] : [0, 0, 0],
+      rotation: start ? axisRotation([0, 0, 1], start.heading) : [0, 0, 0, 1],
       velocity: [0, 0, 0],
       asleep: false,
     },
@@ -256,4 +257,23 @@ export function restBodies(p: PhysicsSpec) {
     rest.push({ id: j.id, position, rotation, velocity: [0, 0, 0], asleep: false })
   }
   return rest
+}
+export interface Displacement {
+  position: Vector
+  rotation: Quaternion
+}
+/**
+ * Rigid motion of each link body from joint position zero, in chassis axes, for the given
+ * joint positions (rad or m, in link order). CAD bound to a link is modeled at position zero.
+ */
+export function displacements(p: PhysicsSpec, positions: readonly number[]): Displacement[] {
+  const at = (q: (j: number) => number) =>
+    restBodies({ ...p, links: p.links.map((j, i) => ({ ...j, initial: q(i) })) }).slice(1)
+  const zero = at(() => 0)
+  return at((i) => positions[i] ?? 0).map((b, i) => {
+    const a = zero[i] ?? b
+    const [x, y, z, w] = a.rotation
+    const rotation = multiply(b.rotation, [-x, -y, -z, w])
+    return { rotation, position: plus(b.position, rotate(rotation, a.position), -1) }
+  })
 }

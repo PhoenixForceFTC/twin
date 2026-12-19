@@ -1,5 +1,5 @@
 import { migrate, validateDefinition, type RobotDefinition } from '@twin/core'
-import { loadModel, maxBytes, release } from './asset'
+import { isStep, loadModel, maxBytes, release } from './asset'
 import { current, imported, receive, verified, type Project } from './builder'
 
 const limit = 2 * 1024 * 1024
@@ -18,9 +18,13 @@ export function pack(project: Project) {
     type: 'application/octet-stream',
   })
 }
-async function restore(doc: RobotDefinition, bytes?: ArrayBuffer): Promise<Project> {
+async function restore(
+  doc: RobotDefinition,
+  bytes?: ArrayBuffer,
+  signal?: AbortSignal,
+): Promise<Project> {
   if (!!doc.asset !== !!bytes?.byteLength) throw Error('Missing or unexpected robot asset')
-  const model = doc.asset && bytes ? await loadModel(bytes, doc.asset.name) : null
+  const model = doc.asset && bytes ? await loadModel(bytes, doc.asset.name, signal) : null
   try {
     const project = { doc, model }
     verified(project)
@@ -30,7 +34,7 @@ async function restore(doc: RobotDefinition, bytes?: ArrayBuffer): Promise<Proje
     throw e
   }
 }
-export async function unpack(bytes: ArrayBuffer) {
+export async function unpack(bytes: ArrayBuffer, signal?: AbortSignal) {
   if (
     bytes.byteLength < 12 ||
     bytes.byteLength > maxBytes + limit + 12 ||
@@ -43,7 +47,7 @@ export async function unpack(bytes: ArrayBuffer) {
   const doc = validateDefinition(
     JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 12, length))),
   )
-  return restore({ ...doc, id: crypto.randomUUID() }, bytes.slice(12 + length))
+  return restore({ ...doc, id: crypto.randomUUID() }, bytes.slice(12 + length), signal)
 }
 export function download() {
   const blob = pack(current())
@@ -59,19 +63,20 @@ export function download() {
 export function openFile(file: File) {
   const packageFile = /\.twin$/i.test(file.name)
   return receive(
-    async (progress) => {
+    async (progress, signal) => {
       if (file.size > (packageFile ? maxBytes + limit + 12 : maxBytes))
         throw Error('Model exceeds 48 MiB. Export at a lower resolution.')
       const bytes = await file.arrayBuffer()
-      progress('Checking geometry…')
+      progress(isStep(file.name) ? 'Converting STEP geometry…' : 'Checking geometry…')
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      if (packageFile) return unpack(bytes)
+      signal.throwIfAborted()
+      if (packageFile) return unpack(bytes, signal)
       if (/\.json$/i.test(file.name)) {
         if (file.size > limit) throw Error('Profile exceeds 2 MiB')
         const doc = migrate(JSON.parse(new TextDecoder().decode(bytes)), crypto.randomUUID())
         return restore({ ...doc, id: crypto.randomUUID() })
       }
-      return imported(await loadModel(bytes, file.name))
+      return imported(await loadModel(bytes, file.name, signal))
     },
     packageFile ? 'Configure' : 'Align',
   )
@@ -147,12 +152,12 @@ export function remove(id: string) {
     return () => id
   })
 }
-export async function load(id: string) {
+export async function load(id: string, signal?: AbortSignal) {
   const [doc, bytes] = await transaction('readonly', (tx) => {
     const doc = tx.objectStore('documents').get(id)
     const bytes = tx.objectStore('assets').get(id)
     return () => [validateDefinition(doc.result), bytes.result as ArrayBuffer | undefined] as const
   })
   if (doc.id !== id) throw Error('Local robot ID mismatch')
-  return restore(doc, bytes)
+  return restore(doc, bytes, signal)
 }

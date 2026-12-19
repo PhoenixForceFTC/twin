@@ -108,7 +108,7 @@
   font: var(--text-label);
   padding: 0 6px;
 }
-.record[aria-pressed="true"] {
+button.record.record[aria-pressed="true"] {
   background: var(--ink);
   color: var(--surface);
 }

@@ -1,8 +1,19 @@
+import type { Practice, Rules } from './competition.ts'
+export * from './competition.ts'
+export * from './field.ts'
+export * from './transport.ts'
 export * from './mechanics.ts'
 import { FIELD, HZ, DT } from './constants.ts'
 import type { Backend, PhysicalState } from './physics.ts'
 export * from './physics.ts'
-import { ids, starter, resized, validateConfig, type RobotConfig } from './config.ts'
+import {
+  ids,
+  starter,
+  resized,
+  validateConfig,
+  type ZeroPower,
+  type RobotConfig,
+} from './config.ts'
 import { hardware, respond, type MotorCommand } from './hardware.ts'
 export * from './config.ts'
 export * from './hardware.ts'
@@ -31,6 +42,7 @@ export const SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const
 export type Speed = (typeof SPEEDS)[number]
 
 export interface State {
+  readonly practice?: Practice
   readonly physics?: PhysicalState
   readonly tick: number
   readonly pose: Pose
@@ -75,6 +87,7 @@ function integrate(
   ideal: boolean,
   backend: Backend | null,
   commands: ReadonlyMap<string, number>,
+  policies?: readonly ZeroPower[],
 ): State {
   const { pose, angles } = state
   const limit = size.motorSpeed / size.ratio
@@ -82,7 +95,7 @@ function integrate(
   const powers = direct ?? mapWheels((i) => requested[i] / limit)
   const targets = mapWheels((i) => powers[i] * limit * size.motors[ids[i]].direction)
   const commanded = forward(targets, size)
-  const rates = ideal ? targets : respond(state.rates, targets, size, DT)
+  const rates = ideal ? targets : respond(state.rates, targets, size, DT, policies)
   const phase = mapWheels((i) => angles[i] + rates[i] * DT)
   const body = forward(rates, size)
   const solved = backend?.step({ ...worldVelocity(body, pose.heading), turn: body.turn }, commands)
@@ -111,6 +124,14 @@ function integrate(
 }
 
 export class Simulation {
+  #rules?: Rules
+  setRules(rules?: Rules) {
+    if (this.running || this.state.tick !== 0 || (rules && !this.state.physics))
+      throw Error('Reset a Dynamic field before initializing practice')
+    this.#rules = rules
+    this.#current = { ...this.#current, practice: rules?.(this.state) }
+    this.#previous = this.#current
+  }
   #backend: Backend | null = null
   #commands = new Map<string, number>()
   actuatorCommand(id: string) {
@@ -123,9 +144,15 @@ export class Simulation {
     this.#commands.set(id, joint.drive === 'servo' ? Math.max(0, clamp(value, 1)) : clamp(value, 1))
   }
   #size: RobotConfig
+  #policies?: ZeroPower[]
   #direct: Wheels | null = null
   #field = false
   #ideal: boolean
+  #generation = 0
+  // A reset can reuse the same robot, device IDs and tick count.
+  get generation() {
+    return this.#generation
+  }
   #current = initial()
   #previous = this.#current
   #running = false
@@ -142,6 +169,9 @@ export class Simulation {
     if (typeof model === 'object') this.configure(this.#size, model)
     else if (!this.#ideal && model !== 'kinematic')
       throw RangeError('Dynamic mode requires an initialized physics backend')
+  }
+  get startPose(): Pose {
+    return { ...(this.#backend?.initialPose ?? { x: 0, y: 0, heading: 0 }) }
   }
   get size() {
     return this.#size
@@ -169,19 +199,24 @@ export class Simulation {
   }
   setPowers(values: Wheels) {
     this.#direct = normalizedPowers(values)
+    this.#policies = undefined
     this.#input = ZERO
     this.#field = false
   }
   setMotors(commands: readonly MotorCommand[]) {
     const names = ids.map((id) => this.size.motors[id].name)
-    const values = new Map(commands.map((c) => [c.name, c.power]))
+    const values = new Map(commands.map((c) => [c.name, c]))
     if (values.size !== commands.length || commands.some((c) => !names.includes(c.name)))
       throw new RangeError('Unknown or duplicate hardware ID')
-    this.setPowers(mapWheels((i) => values.get(names[i] ?? '') ?? 0))
+    const policies = names.map((name) => values.get(name)?.zeroPower ?? this.size.zeroPower)
+    if (policies.some((p) => p !== 'brake' && p !== 'coast'))
+      throw RangeError('Invalid motor policy')
+    this.setPowers(mapWheels((i) => values.get(names[i] ?? '')?.power ?? 0))
+    this.#policies = policies
   }
   get hardware() {
     const { powers, rates, encoders, imu } = this.state
-    const hw = hardware(this.size, powers, rates, encoders, imu)
+    const hw = hardware(this.size, powers, rates, encoders, imu, this.#policies)
     return {
       ...hw,
       imu: { ...hw.imu, yawRate: this.state.velocity.turn },
@@ -205,29 +240,61 @@ export class Simulation {
     const size = validateConfig(c)
     const physics = backend?.reset(size)
     if (backend !== this.#backend) this.#backend?.dispose()
+    this.#rules = undefined
     this.#backend = backend
     this.#size = size
     this.#clear(physics)
   }
   dispose() {
     this.#backend?.dispose()
+    this.#rules = undefined
     this.#backend = null
     this.#clear()
   }
   start() {
-    this.#running = true
+    if (this.state.practice?.period !== 'Complete') this.#running = true
   }
   pause() {
     this.#running = false
     this.setInput(ZERO)
     this.#previous = this.#current
   }
+  // A lost external controller must release even the visible drive command immediately.
+  // Preserve the last solved physical state and any snapshots already recorded.
+  neutralizeDrive(servos: readonly { id: string; min: number; max: number }[] = []) {
+    const physics = this.state.physics
+    if (physics && servos.length) {
+      const joints = physics.joints.map((j) => {
+        const limits = servos.find((s) => s.id === j.id)
+        if (!limits || j.drive !== 'servo') return j
+        const command = Math.max(0, clamp((j.position - limits.min) / (limits.max - limits.min), 1))
+        this.setActuator(j.id, command)
+        return { ...j, command }
+      })
+      this.#current = { ...this.state, physics: { ...physics, joints } }
+    }
+    for (const id of this.#backend?.gates ?? []) this.#commands.delete(id)
+    this.#policies = undefined
+    this.#current = {
+      ...this.state,
+      input: ZERO,
+      powers: [0, 0, 0, 0],
+      command: { x: 0, y: 0, turn: 0 },
+    }
+    this.pause()
+  }
   reset() {
     this.#clear(this.#backend?.reset(this.size))
   }
   #clear(physics?: PhysicalState) {
-    this.#current = physics ? { ...initial(), physics } : initial()
+    this.#generation++
+    const pose = this.#backend?.initialPose
+    this.#current = physics
+      ? { ...initial(), physics, ...(pose ? { pose: { ...pose } } : {}) }
+      : initial()
+    if (this.#rules) this.#current = { ...this.#current, practice: this.#rules(this.#current) }
     this.#commands.clear()
+    this.#policies = undefined
     this.#input = ZERO
     this.#remainder = 0
     this.pause()
@@ -239,6 +306,19 @@ export class Simulation {
     this.#previous = this.#current
   }
   #tick() {
+    const previous = this.state.practice
+    if (previous?.period === 'Complete') return
+    if (
+      previous?.period === 'Transition' ||
+      previous?.period === 'Settling' ||
+      (previous?.period === 'Auto' && !this.#direct)
+    ) {
+      this.setInput(ZERO)
+      this.#commands.clear()
+      for (const j of this.state.physics?.joints ?? [])
+        if (j.drive === 'motor') this.#commands.set(j.id, 0)
+    }
+    if (!this.#direct) this.#policies = undefined
     this.#previous = this.#current
     const cmd = this.#input
     const body = this.#field
@@ -252,7 +332,17 @@ export class Simulation {
       this.#ideal,
       this.#backend,
       this.#commands,
+      this.#policies,
     )
+    if (this.#rules) {
+      const practice = this.#rules(this.#current, previous)
+      this.#current = { ...this.#current, practice }
+      if (previous?.period !== practice.period) {
+        this.setInput(ZERO)
+        this.#commands.clear()
+      }
+      if (practice.period === 'Complete') this.pause()
+    }
   }
   // Manual stepping is always exactly one tick, independent of playback rate.
   step() {
@@ -281,7 +371,8 @@ export class Simulation {
   }
   sample() {
     const { pose, angles } = this.state
-    if (!this.running) return { pose, angles }
+    const joints = this.state.physics?.joints
+    if (!this.running) return { pose, angles, joints }
     const a = this.#previous
     const mix = (start: number, end: number) => start + (end - start) * this.#remainder
     const interpolated = {
@@ -292,8 +383,14 @@ export class Simulation {
     return {
       pose: this.#backend ? interpolated : constrain(interpolated, this.size),
       angles: angles.map((end, i) => mix(a.angles[i] ?? end, end)),
+      joints: joints?.map((j, i) => {
+        const start = a.physics?.joints[i]
+        return start?.id === j.id ? { ...j, position: mix(start.position, j.position) } : j
+      }),
     }
   }
 }
 export * from './definition.ts'
 export * from './replay.ts'
+export * from './registry.ts'
+export * from './trajectory.ts'

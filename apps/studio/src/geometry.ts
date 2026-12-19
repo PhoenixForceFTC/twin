@@ -14,7 +14,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Bake static parts into one vertex-colored draw per assembly.
-class Assembly {
+export class Assembly {
   private pieces: BufferGeometry[] = []
   add(g: BufferGeometry, color: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
     g.applyQuaternion(new Quaternion().setFromEuler(new Euler(rx, ry, rz)))
@@ -196,14 +196,14 @@ function surface(n: number) {
   map.anisotropy = 4
   return { ctx, map }
 }
-export function floorMap() {
+export function floorMap(tiles = 6, plain = false) {
   const n = 2048,
-    t = n / 6
+    t = n / tiles
   const { ctx: c, map } = surface(n)
   c.fillStyle = '#22252a'
   c.fillRect(0, 0, n, n)
-  for (let i = 0; i < 6; i++)
-    for (let j = 0; j < 6; j++) {
+  for (let i = 0; i < tiles; i++)
+    for (let j = 0; j < tiles; j++) {
       c.fillStyle = '#707681'
       c.fillRect(i * t + 1, j * t + 1, t - 2, t - 2)
       c.fillStyle = (i + j) % 2 ? '#575653' : '#5c5b58'
@@ -217,6 +217,7 @@ export function floorMap() {
     for (let j = i; j < i + 3; j++) pixels.data[j] = (pixels.data[j] ?? 0) + noise
   }
   c.putImageData(pixels, 0, 0)
+  if (plain) return map
   c.scale(t, t)
   for (let i = 0; i < 2; i++) {
     c.save()

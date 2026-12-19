@@ -1,3 +1,7 @@
+import { checkedTrace, type Trace, type TrackPoint } from './trajectory.ts'
+import { periods } from './competition.ts'
+import { actions } from './transport.ts'
+import { validateEnvironment, type Environment } from './field.ts'
 import { validateDefinition, type RobotDefinition } from './definition.ts'
 import type { State } from './index.ts'
 import { FIELD, HZ } from './constants.ts'
@@ -5,7 +9,25 @@ import { triple, within } from './physics.ts'
 
 export const runLimit = 32 * 1024 * 1024
 export const frameLimit = 30 * HZ + 1
+export interface JavaEntry {
+  index: number
+  event?: string
+  telemetry?: [string, string][]
+}
+export interface JavaRun {
+  version: 1
+  program: string
+  digest: string
+  runtime: string
+  compatibility: string
+  protocol: 2
+  entries: JavaEntry[]
+}
 export interface Run {
+  auto?: Trace
+  stride?: 12
+  environment?: Environment
+  java?: JavaRun
   version: 1
   engine: string
   hz: number
@@ -16,7 +38,19 @@ export interface Run {
 export type Marker = { index: number; label: string }
 export function markers(run: Run) {
   const events: Marker[] = []
+  for (const item of run.java?.entries ?? [])
+    if (item.event) events.push({ index: item.index, label: item.event })
   for (const [index, s] of run.frames.entries()) {
+    for (const e of s.practice?.events ?? [])
+      events.push({
+        index,
+        label: [e.action, e.piece, e.target, e.points ? `+${e.points}` : e.status]
+          .filter(Boolean)
+          .join(' · '),
+      })
+    if (!s.practice)
+      for (const e of s.physics?.inventory?.changes ?? [])
+        events.push({ index, label: `${e.action} · ${e.id}` })
     for (const e of s.physics?.collisions ?? [])
       events.push({ index, label: `${e.a} / ${e.b} · ${e.started ? 'enter' : 'exit'}` })
     for (const [i, j] of s.physics?.joints.entries() ?? []) {
@@ -27,7 +61,7 @@ export function markers(run: Run) {
         events.push({ index, label: `${j.id} · command ${j.command.toFixed(2)}` })
     }
   }
-  return events
+  return events.sort((a, b) => a.index - b.index)
 }
 export function seek(run: Run, index: number) {
   if (!Number.isFinite(index)) throw Error('Invalid timeline index')
@@ -41,6 +75,10 @@ function valid(ok: unknown): asserts ok {
 function finite(a: unknown, n: number) {
   return Array.isArray(a) && a.length === n && a.every((x) => within(x, -1e12, 1e12))
 }
+// Snapshot JSON metadata by value, including nested hardware and field properties.
+function copy<T>(input: T): T {
+  return JSON.parse(JSON.stringify(input)) as T
+}
 function bytes(text: string) {
   // Core runs without TextEncoder or Node globals. Count UTF-8 bytes by code point.
   let size = 0
@@ -53,25 +91,86 @@ function bytes(text: string) {
 export class Capture {
   readonly run: Run
   #bytes: number
-  constructor(definition: RobotDefinition, engine: string, initial: State) {
+  #tick: number
+  #pending?: State
+  constructor(
+    definition: RobotDefinition,
+    engine: string,
+    initial: State,
+    java?: JavaRun,
+    environment?: Environment,
+    auto?: Trace,
+  ) {
+    this.#tick = initial.tick
     this.run = {
+      ...(initial.practice && initial.practice.period !== 'Free' ? { stride: 12 as const } : {}),
       version: 1,
       engine,
       hz: HZ,
-      field: FIELD,
-      definition: validateDefinition(definition),
+      field: environment?.field.side ?? FIELD,
+      environment: environment && copy(environment),
+      definition: copy(validateDefinition(definition)),
       frames: [initial],
+      auto: auto ? copy(checkedTrace(auto, [initial])) : undefined,
+      java: java && copy(java),
     }
     this.#bytes = bytes(JSON.stringify(this.run))
     valid(this.#bytes < runLimit)
   }
-  append(s: State) {
+  annotate(item: Omit<JavaEntry, 'index'>) {
+    const trace = this.run.java
+    if (!trace) return true
+    // Sparse runs retain telemetry at sampled ticks. Lifecycle markers force a sample.
+    if (this.#pending && !item.event) return true
+    if (!this.finish()) return false
+    const entry = { ...item, index: this.run.frames.length - 1 }
+    const cost = bytes(JSON.stringify(entry)) + 1
+    if (this.#bytes + cost > runLimit || trace.entries.length >= 8192) return false
+    this.#bytes += cost
+    trace.entries.push(entry)
+    return true
+  }
+  append(s: State, observation?: TrackPoint) {
     const frames = this.run.frames
     const prev = frames.at(-1)
-    if (!prev || s.tick !== prev.tick + 1 || frames.length >= frameLimit) return false
+    if (!prev || s.tick !== this.#tick + 1 || frames.length >= frameLimit) return false
+    if (observation && this.run.auto) {
+      const samples = this.run.auto.samples
+      if (samples.length !== s.tick || samples.length >= frameLimit) return false
+      const cost = JSON.stringify(observation).length + 1
+      // Reserve room for the corresponding full frame before advancing the trace.
+      if (this.#bytes + cost >= runLimit) return false
+      this.#bytes += cost
+      samples.push({
+        ...observation,
+        actual: { ...observation.actual },
+        estimate: { ...observation.estimate },
+      })
+    }
+    this.#tick = s.tick
+    this.#pending = s
+    if (
+      this.run.stride &&
+      s.tick % this.run.stride &&
+      !s.practice?.events.length &&
+      !s.physics?.inventory?.changes.length
+    )
+      return true
+    return this.finish()
+  }
+  finish() {
+    const s = this.#pending
+    if (!s) return true
+    this.#pending = undefined
+    const frames = this.run.frames
     const json = JSON.stringify(s)
     this.#bytes += 1 + (/[^\p{ASCII}]/u.test(json) ? bytes(json) : json.length)
-    if (this.#bytes > runLimit) return false
+    if (this.#bytes > runLimit) {
+      // An oversized final sparse frame cannot leave a longer trace than the clip.
+      const samples = this.run.auto?.samples
+      if (samples) samples.length = Math.min(samples.length, (frames.at(-1)?.tick ?? 0) + 1)
+      return false
+    }
     frames.push(s)
     return true
   }
@@ -81,8 +180,9 @@ export function parseRun(json: string): Run {
   const run = JSON.parse(json) as Run
   valid(
     run?.version === 1 &&
+      (run.stride === undefined || (run.stride === 12 && run.frames?.[0]?.practice)) &&
       run.hz === HZ &&
-      run.field === FIELD &&
+      run.field === (run.environment?.field.side ?? FIELD) &&
       typeof run.engine === 'string' &&
       run.engine.length > 0 &&
       run.engine.length < 64 &&
@@ -91,18 +191,62 @@ export function parseRun(json: string): Run {
       run.frames.length <= frameLimit,
   )
   run.definition = validateDefinition(run.definition)
+  if (run.java !== undefined) {
+    const j = run.java
+    valid(
+      j?.version === 1 &&
+        j.protocol === 2 &&
+        typeof j.program === 'string' &&
+        /^[a-zA-Z_][\w.]{0,127}$/.test(j.program) &&
+        typeof j.digest === 'string' &&
+        /^[a-f0-9]{64}$/.test(j.digest) &&
+        typeof j.runtime === 'string' &&
+        /^\d+\.\d+\.\d+$/.test(j.runtime) &&
+        j.runtime.length <= 32 &&
+        typeof j.compatibility === 'string' &&
+        /^\d+\.\d+\.\d+$/.test(j.compatibility) &&
+        j.compatibility.length <= 32 &&
+        Array.isArray(j.entries) &&
+        j.entries.length <= 8192,
+    )
+    let previous = 0
+    for (const row of j.entries) {
+      valid(Number.isInteger(row.index) && row.index >= previous && row.index < run.frames.length)
+      previous = row.index
+      if (row.event !== undefined) valid(typeof row.event === 'string' && row.event.length <= 2048)
+      if (row.telemetry !== undefined)
+        valid(
+          Array.isArray(row.telemetry) &&
+            row.telemetry.length <= 256 &&
+            row.telemetry.every(
+              (pair) =>
+                Array.isArray(pair) &&
+                pair.length === 2 &&
+                pair.every((v) => typeof v === 'string' && v.length <= 1024),
+            ),
+        )
+    }
+  }
   const p = run.definition.physics
   valid((run.engine === 'kinematic') === !p)
+  if (run.environment !== undefined) valid(p && run.environment)
+  const entities = run.environment
+    ? validateEnvironment(run.environment, run.definition.config, p).filter((e) => !e.fixed)
+    : p?.objects
   const bodyIds = [
     'chassis',
-    ...(p?.objects.map((o) => o.id) ?? []),
+    ...(entities?.map((o) => o.id) ?? []),
     ...(p?.links.map((j) => j.id) ?? []),
   ]
+  const pieces = new Set(entities?.filter((e) => 'piece' in e && e.piece).map((e) => e.id))
   const initial = run.frames[0]?.tick
   valid(Number.isSafeInteger(initial) && initial !== undefined && initial >= 0)
   for (const [i, s] of run.frames.entries()) {
     valid(
-      s.tick === initial + i &&
+      (i && run.stride
+        ? Number.isSafeInteger(s.tick) &&
+          within(s.tick - (run.frames[i - 1]?.tick ?? NaN), 1, run.stride)
+        : s.tick === initial + i) &&
         finite(
           [s.pose.x, s.pose.y, s.pose.heading, s.imu, s.input.forward, s.input.left, s.input.turn],
           7,
@@ -121,6 +265,65 @@ export function parseRun(json: string): Run {
         Number.isInteger(f.active) &&
         Number.isInteger(f.colliders),
     )
+    const inv = f.inventory
+    if (inv !== undefined) {
+      valid(
+        p.transport &&
+          inv &&
+          [inv.collected, inv.launched, inv.placed].every(
+            (n) => Number.isSafeInteger(n) && n >= 0,
+          ) &&
+          Array.isArray(inv.held) &&
+          inv.held.length <= p.transport.capacity &&
+          new Set(inv.held.map((h) => h.id)).size === inv.held.length &&
+          new Set(inv.held.map((h) => h.slot)).size === inv.held.length &&
+          inv.held.every(
+            (h) =>
+              pieces.has(h.id) &&
+              Number.isInteger(h.slot) &&
+              within(h.slot, 0, (p.transport?.capacity ?? 0) - 1) &&
+              ['stored', 'transfer', 'feeding', 'blocked'].includes(h.phase),
+          ) &&
+          inv.held.length + inv.launched + inv.placed === inv.collected &&
+          (inv.candidate === undefined || pieces.has(inv.candidate)) &&
+          Array.isArray(inv.changes) &&
+          inv.changes.length <= 8 &&
+          inv.changes.every((e) => pieces.has(e.id) && actions.includes(e.action)),
+      )
+    }
+    const m = s.practice
+    if (run.stride) valid(m)
+    if (m !== undefined) {
+      const text = (v: unknown) => typeof v === 'string' && v.length <= 80
+      valid(
+        m &&
+          m.tick === s.tick &&
+          run.environment &&
+          m.ruleset === run.environment.field.ruleset &&
+          m.alliance === run.environment.scenario.alliance &&
+          periods.includes(m.period) &&
+          typeof m.unresolved === 'boolean' &&
+          [m.remaining, m.still, m.total, m.estimate].every(
+            (v) => Number.isSafeInteger(v) && v >= 0,
+          ) &&
+          Array.isArray(m.candidates) &&
+          m.candidates.length <= 128 &&
+          m.candidates.every((id) => pieces.has(id)) &&
+          Array.isArray(m.events) &&
+          m.events.length <= 260 &&
+          m.events.every(
+            (e) =>
+              e.tick === s.tick &&
+              text(e.action) &&
+              text(e.target) &&
+              e.ruleset === m.ruleset &&
+              e.alliance === m.alliance &&
+              ['supported', 'estimate', 'observation', 'unresolved'].includes(e.status) &&
+              (e.piece === undefined || pieces.has(e.piece)) &&
+              within(e.points, -100, 100),
+          ),
+      )
+    }
     for (const [k, b] of f.bodies.entries())
       valid(
         b.id === bodyIds[k] &&
@@ -167,6 +370,10 @@ export function parseRun(json: string): Run {
           triple(r.end, 1e6) &&
           (r.value === null || within(r.value, 0, 10)),
       )
+  }
+  if (run.auto !== undefined) {
+    valid(run.java)
+    run.auto = checkedTrace(run.auto, run.frames)
   }
   return run
 }

@@ -1,5 +1,7 @@
 import { Line } from '@react-three/drei'
 import {
+  storageSlot,
+  exitVector,
   restBodies,
   halfExtents,
   linkVolume,
@@ -19,6 +21,7 @@ import { sim, switchWorld, update, useStudio } from './studio'
 import { current, useBuild } from './builder'
 import s from './Physics.module.css'
 export function EnginePicker() {
+  const packaged = useStudio((s) => !!s.environment)
   const dynamic = useStudio((s) => !!s.physical)
   return (
     <select
@@ -35,7 +38,7 @@ export function EnginePicker() {
         e.target.blur()
       }}
     >
-      <option>Kinematic</option>
+      <option disabled={packaged}>Kinematic</option>
       <option>Dynamic</option>
     </select>
   )
@@ -62,7 +65,7 @@ export function ImpactLog() {
     </div>
   ) : null
 }
-function Solid({
+export function Solid({
   v,
   wire,
   color,
@@ -113,7 +116,7 @@ function Solid({
     </group>
   )
 }
-function Body({
+export function Body({
   id,
   position,
   rotation,
@@ -171,7 +174,17 @@ function Boundary({ volumes, color }: { volumes: Volume[]; color: string }) {
     </mesh>
   )
 }
-function Assembly({ p, preview }: { p: PhysicsSpec; preview: boolean }) {
+function Assembly({
+  p,
+  preview,
+  carried,
+}: {
+  p: PhysicsSpec
+  preview: boolean
+  carried: ReadonlySet<string>
+}) {
+  const focus = useStudio((s) => (!preview && !s.review && s.panel === 'Link' ? s.highlight : ''))
+  const detector = p.probes.find((q) => q.id === focus)
   const volumes = useBuild((s) => s.volumes)
   const wire = useStudio((s) => (preview ? volumes : s.wire && !s.clean))
   const center = useStudio((s) => preview || (s.center && !s.clean))
@@ -185,8 +198,10 @@ function Assembly({ p, preview }: { p: PhysicsSpec; preview: boolean }) {
   const axes = useStudio((s) => preview || (s.joints && !s.clean))
   const limits = useStudio((s) => preview || (s.limits && !s.clean))
   const rays = useStudio((s) =>
-    !preview && s.rays && !s.clean ? s.snapshot.physics?.readings : null,
+    !preview && (s.rays || detector) && !s.clean ? s.snapshot.physics?.readings : null,
   )
+  const packaged = useStudio((s) => !!s.environment && !preview)
+  const transport = p.transport
   const rest = useMemo(() => restBodies(p), [p])
   const extras = (parent: string) => (
     <>
@@ -199,19 +214,24 @@ function Assembly({ p, preview }: { p: PhysicsSpec; preview: boolean }) {
           ]}
         />
       )}
-      {wire &&
-        p.colliders
-          .filter((c) => c.parent === parent)
-          .map((c) => (
-            <Solid
-              v={c}
-              key={c.id}
-              position={c.position}
-              wire
-              ghost
-              color={preview && selected === c.id ? '#ffd671' : c.sensor ? '#c797ff' : '#54e3ff'}
-            />
-          ))}
+      {p.colliders
+        .filter((c) => c.parent === parent && (wire || detector?.collider === c.id))
+        .map((c) => (
+          <Solid
+            v={c}
+            key={c.id}
+            position={c.position}
+            wire
+            ghost
+            color={
+              (preview && selected === c.id) || detector?.collider === c.id
+                ? '#ffd671'
+                : c.sensor
+                  ? '#c797ff'
+                  : '#54e3ff'
+            }
+          />
+        ))}
       {p.links
         .filter((j) => j.parent === parent)
         .map((j) => (
@@ -226,6 +246,34 @@ function Assembly({ p, preview }: { p: PhysicsSpec; preview: boolean }) {
     <group rotation-x={-Math.PI / 2}>
       <Body id="chassis" preview={preview} position={[0, 0, 0]}>
         {extras('chassis')}
+        {transport && wire && (
+          <>
+            <mesh position={transport.center} rotation-z={transport.yaw}>
+              <boxGeometry args={transport.size} />
+              <meshBasicMaterial transparent opacity={0.18} color="#6ceeb4" depthWrite={false} />
+              <Edges color="#6ceeb4" depthTest={false} renderOrder={4} />
+            </mesh>
+            {Array.from({ length: Math.min(4, Math.max(0, transport.capacity)) }, (_, slot) => {
+              const point = storageSlot(transport, slot)
+              return (
+                <Line
+                  key={String(slot + 1)}
+                  points={[transport.center, point, transport.origin]}
+                  color="#ffc666"
+                  dashed
+                />
+              )
+            })}
+            <Dot position={transport.origin} color="#ffc666" />
+            {transport.mode === 'launch' && (
+              <Line
+                points={[transport.origin, plus(transport.origin, exitVector(transport), 0.15)]}
+                color="#ffc666"
+                lineWidth={2}
+              />
+            )}
+          </>
+        )}
         {preview &&
           p.probes
             .filter((q) => q.kind === 'distance')
@@ -247,12 +295,24 @@ function Assembly({ p, preview }: { p: PhysicsSpec; preview: boolean }) {
           position={rest[i + 1]?.position ?? [0, 0, 0]}
           rotation={rest[i + 1]?.rotation}
         >
-          <Solid
-            v={linkVolume(j)}
-            wire={wire}
-            color={preview && selected === j.id ? '#ffd671' : j.roller ? '#565760' : '#50b1cb'}
-          />
-          {j.roller && (
+          {carried.has(j.id) ? (
+            (wire || focus === j.id) && (
+              <Solid v={linkVolume(j)} wire ghost color={focus === j.id ? '#ffd671' : '#54e3ff'} />
+            )
+          ) : (
+            <Solid
+              v={linkVolume(j)}
+              wire={wire}
+              color={
+                (preview && selected === j.id) || focus === j.id
+                  ? '#ffd671'
+                  : j.roller
+                    ? '#565760'
+                    : '#50b1cb'
+              }
+            />
+          )}
+          {j.roller && !carried.has(j.id) && (
             <mesh position-z={j.size[1] / 2}>
               <boxGeometry args={[j.size[0] * 0.88, 0.012, 0.003]} />
               <meshStandardMaterial color="#ece7dc" />
@@ -267,35 +327,38 @@ function Assembly({ p, preview }: { p: PhysicsSpec; preview: boolean }) {
             <group key={r.id}>
               <Line
                 points={[r.origin, r.end]}
-                color="#c79aff"
+                color={focus === r.id ? '#ffd671' : '#c79aff'}
                 lineWidth={2}
                 dashed={r.value === null}
               />
-              {r.value !== null && <Dot position={r.end} color="#c79aff" />}
+              {r.value !== null && (
+                <Dot position={r.end} color={focus === r.id ? '#ffd671' : '#c79aff'} />
+              )}
             </group>
           ) : null,
         )}
-      {p.objects.map((o) => (
-        <Body key={o.id} id={o.id} preview={preview} position={o.position}>
-          {(boundaries || (sleep && !o.fixed)) && (
-            <Boundary
-              color={o.fixed ? '#edeae1' : (tint(o.id, sleep) ?? '#edeae1')}
-              volumes={[{ ...o, position: [0, 0, 0] }]}
+      {!packaged &&
+        p.objects.map((o) => (
+          <Body key={o.id} id={o.id} preview={preview} position={o.position}>
+            {(boundaries || (sleep && !o.fixed)) && (
+              <Boundary
+                color={o.fixed ? '#edeae1' : (tint(o.id, sleep) ?? '#edeae1')}
+                volumes={[{ ...o, position: [0, 0, 0] }]}
+              />
+            )}
+            <Solid
+              v={o}
+              wire={wire}
+              color={
+                preview && selected === o.id
+                  ? '#ffd671'
+                  : o.fixed
+                    ? '#787e8b'
+                    : (tint(o.id, sleep) ?? (o.shape === 'sphere' ? '#41c5ba' : '#edc364'))
+              }
             />
-          )}
-          <Solid
-            v={o}
-            wire={wire}
-            color={
-              preview && selected === o.id
-                ? '#ffd671'
-                : o.fixed
-                  ? '#787e8b'
-                  : (tint(o.id, sleep) ?? (o.shape === 'sphere' ? '#41c5ba' : '#edc364'))
-            }
-          />
-        </Body>
-      ))}
+          </Body>
+        ))}
       {contacts?.map((v, i) => (
         <Dot key={String(i + 1)} position={v} color="#ff7b86" />
       ))}
@@ -307,7 +370,22 @@ export function PhysicalScene() {
   const physical = useStudio((s) => s.physical)
   const doc = useBuild((s) => (s.stage === 'Physics' ? s.doc : null))
   const p = build ? (doc ? (doc.physics ?? defaults(doc.config)) : null) : physical
-  return p ? <Assembly key={build ? 'edit' : 'live'} p={p} preview={build} /> : null
+  // Joint bodies that carry CAD show as outlines only, like the chassis hull.
+  const review = useStudio((s) => s.review?.definition)
+  const active = useBuild((s) => s.active)
+  const shown = review ?? active.doc
+  const carried = useMemo(
+    () =>
+      new Set(
+        !build && shown.asset?.id === active.model?.asset.id
+          ? Object.values(shown.edits).flatMap((e) => (e.link ? [e.link] : []))
+          : [],
+      ),
+    [build, shown, active.model],
+  )
+  return p ? (
+    <Assembly key={build ? 'edit' : 'live'} p={p} preview={build} carried={carried} />
+  ) : null
 }
 function JointGuide({ j, axes, limits }: { j: Link; axes: boolean; limits: boolean }) {
   const axis = unit(j.axis)

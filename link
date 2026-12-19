@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+if ! "${JAVA_HOME:+$JAVA_HOME/bin/}javac" -version 2>&1 | grep -Eq '^javac 21([. ]|$)'; then
+    echo 'Link needs a full JDK 21. Install it and set JAVA_HOME to its root.' >&2
+    exit 1
+fi
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if [ "$#" -eq 0 ]; then
+    set -- --trust "$root/examples/java/Drive.java" examples.Drive
+elif [ "$1" = "--trust-project" ] && [ "$#" -gt 1 ]; then
+    shift
+    for source in "$@"; do
+        if [ ! -d "$source" ] && [ ! -f "$source" ]; then
+            echo 'Project not found. Choose a reviewed FTC project root, Java source folder or .java file.' >&2
+            exit 2
+        fi
+    done
+    set -- --trust-project "$@"
+elif [ "$#" -ne 3 ] || [ "$1" != "--trust" ]; then
+    echo "Usage: ./link [--trust FILE.java fully.qualified.Class | --trust-project PATH...]" >&2
+    exit 2
+fi
+"$root/runtimes/java/gradlew" -q -p "$root/runtimes/java" jar
+exec "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$root/runtimes/java/build/libs/twin-link.jar" "$@"

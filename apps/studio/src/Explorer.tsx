@@ -1,3 +1,4 @@
+import { EnvironmentPicker } from './EnvironmentPicker'
 import {
   Box,
   ChevronDown,
@@ -79,6 +80,7 @@ export function Explorer() {
       </h2>
       <div className={s.tree}>
         <h3>Scene</h3>
+        <EnvironmentPicker />
         {row('field', Grid2X2, 0)}
         {row('robot', Box, 0, setRobot, robot)}
         {robot && (

@@ -8,11 +8,11 @@ Implemented configurable motor response, virtual hardware, IMU-relative driving,
 
 Next, compare matched straight, braking, strafe and rotation traces from a measured robot against the starter model. Record dimensions, gearing, sampling clocks, supply conditions and encoder signs. Separate calibration runs from validation runs and publish residuals. The current defaults are illustrative.
 
-## Phase 02 · Robot Builder and GLB importing
+## Phase 02 · Robot Builder and CAD importing
 
-Implemented a versioned robot definition, static GLB and embedded glTF importer, shared Build and Simulate viewport, transform editing, drivetrain mapping, validation, IndexedDB library and portable robot packages. Atlas is the original reference assembly.
+Implemented a versioned robot definition, static STEP, GLB and embedded glTF importer, shared Build and Simulate viewport, transform editing, drivetrain mapping, validation, IndexedDB library and portable robot packages. Atlas is the original reference assembly.
 
-Next, verify an authorized real FTC assembly against measured wheel centers, scale and axle directions. DAISY remains untested. Evaluate larger assemblies, texture budgets and worker-based decoding before widening import support. Native CAD conversion, Onshape integration and cloud libraries remain outside this release.
+Next, verify an authorized real FTC assembly against measured wheel centers, scale and axle directions. DAISY remains untested. Evaluate larger STEP assemblies and texture budgets before widening import support. Additional native CAD formats, Onshape integration and cloud libraries remain outside this release.
 
 ## Phase 03 · Physics, telemetry and replay
 
@@ -22,16 +22,40 @@ Implemented in three milestones.
 - **03B** added Build → Physics, fixed, revolute and prismatic joints, motor and servo control, range and touch sensors, and the mechanism bench.
 - **03C** added bounded state recordings, timeline review, physics CSV channels, repeatability tests, a headless benchmark and a [calibration reference workflow](docs/CALIBRATION.md).
 
-Next, collect independent DAISY traces, characterize solver error under varied mass ratios and impacts, and profile longer recording and world swap sessions on student hardware. CAD remains visual. Calibration, portable solver checkpoints and arbitrary CAD articulation remain open.
+Next, collect independent DAISY traces, characterize solver error under varied mass ratios and impacts, and profile longer recording and world swap sessions on student hardware. CAD parts can follow joint bodies visually; their collision still uses the joint's primitive volume. Calibration, portable solver checkpoints and CAD-derived joint geometry remain open.
 
 ## Phase 04 · TWIN Link and FTC Java execution
 
-Start with a local, versioned command and observation protocol. Enumerate supported hardware by stable ID, unique name, unit and capability. Define tick ownership, command deadlines, reset epochs and safe disconnect behavior before connecting a Java runtime. Keep Core authoritative for time. Compare a recorded drive and mechanism script through an in-process adapter and the bridge against identical tick schedules, including stale input and reconnect tests. Keep the first Java subset narrow and document unsupported SDK calls.
+### 04A · Verified runtime proof of concept
+
+Implemented the [local JDK 21 supervisor](runtimes/java), [protocol v1](docs/LINK_PROTOCOL.md), iterative FTC source subset, named drivetrain motors, batched encoder feedback and telemetry. [Drive.java](examples/java/Drive.java) runs through Core in Node and Studio. Integration coverage compares actual Rapier states against direct motor commands and exercises watchdogs, disconnects, restart and failed callbacks. See [scope and limitations](docs/LINK.md).
+
+### 04B · Verified FTC compatibility and project integration
+
+The [project client](packages/protocol/src/project.ts) discovers, compiles and runs selected trusted Java sources with protocol 2. Iterative and cooperative linear OpModes use Core measurements, a simulation clock, two gamepads and typed telemetry. [Five examples](examples/ftc) and an optional Phoenix Force gate check exercise the [documented subset](docs/LINK_PROJECTS.md). The existing Studio demo remains on v1.
+
+### 04C · Studio integration
+
+[Link in Simulate](docs/LINK_STUDIO.md) supports local source authorization, compilation, persistent hardware names, dual controller input, lifecycle controls, the diagnostic console and Java state recordings. Playwright launches the real supervisor. Full-speed guarantees, full SDK parity and physical calibration remain open.
 
 ## Phase 05 · Competition environments
 
-Create a field schema and licensed field packages. Validate dimensions, reference frames, game elements and season-specific rules with scenario tests.
+### 05A · Competition environments
+
+Implemented [field and scenario v1](docs/ENVIRONMENTS.md), the unofficial BIOBUZZ reference, practice layouts, local JSON import, preview, pose and contact checks, field diagnostics, reset and recording support. Static HIVES support clearance trials. FLOWERS are physical cages whose POLLEN can be descored from the bottom window. Other retained pieces and reserves show initial placement only.
+
+### 05B · Competition practice
+
+Implemented [piece handling and single-robot practice](docs/COMPETITION.md) for BIOBUZZ 1.2.0 and Game Details TU14. Relay and RelayAuto exercise virtual gates, physical release and GARDEN assessment. The supported subset includes LEAVE and AUTO and TELEOP PARK for the chassis envelope. Timed replay retains period and competition events.
+
+### 05C · Autonomous
+
+Implemented [Pedro Core 3.0.1 through Link](docs/AUTONOMOUS.md), v1 trajectory interchange, ideal and encoder/IMU localization, physical path overlays and two-run analysis. Verified the four original Java routines, including Relay, against virtual hardware. The Phoenix Force snapshot, Ivy, Zenith, Pinpoint and full team autonomous stack remain unverified or unsupported.
+
+### Later work
+
+Validate against a physical field before extending moving structures, piece manipulation or match rules. Verify HIVE tipping, FLOWER entry and ownership independently. Benchmark JVM callback latency on student hardware and collect independent physical traces before expanding controller support. Prototype Road Runner with a separate pinned desktop worker, explicit time, its own frame adapter and the same physical regression cases. Keep external dependencies explicit and preserve state-only replay.
 
 ## Phase 06 · TWIN Lab and community contributions
 
-Make parameter sweeps and comparisons repeatable. Package datasets, examples, provenance and review criteria so teams can publish and reproduce experiments.
+Start with a local experiment manifest that pins the robot, scenario, source and library digests, solver, clock, localization, command limits and initial state. Establish repeatability and classify interrupted runs before comparing parameter sweeps. Package datasets, examples, provenance and review criteria so teams can publish and reproduce experiments.

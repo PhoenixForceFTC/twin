@@ -1,3 +1,4 @@
+import { relay } from './relay'
 import { ReviewButton } from './Replay'
 import { leaveReview } from './studio'
 import { Field, XYZ } from './Fields'
@@ -294,7 +295,7 @@ function Picker() {
         type="file"
         hidden
         aria-label="Robot file"
-        accept=".glb,.gltf,.twin,.json"
+        accept=".step,.stp,.glb,.gltf,.twin,.json"
         ref={ref}
         onChange={(e) => {
           const f = e.target.files?.[0]
@@ -333,7 +334,7 @@ function Library() {
           <button
             type="button"
             onClick={async () => {
-              if (await receive(() => load(row.id)))
+              if (await receive((_, signal) => load(row.id, signal)))
                 setBuild({ dirty: false, note: 'Loaded from this browser.' })
             }}
           >
@@ -375,7 +376,7 @@ const Tree = memo(function Tree({ doc }: { doc: RobotDefinition }) {
     const nodes = doc.asset?.nodes ?? []
     const branches = new Set(nodes.map((n) => n.parent))
     const labels = new Map(nodes.map((n) => [n.id, doc.edits[n.id]?.alias || n.label]))
-    const visible = new Map<string, { depth: number; role?: Role; hidden: boolean }>()
+    const visible = new Map<string, { depth: number; role?: string; hidden: boolean }>()
     const rows = []
     for (const n of nodes) {
       const parent = visible.get(n.parent ?? '')
@@ -383,7 +384,7 @@ const Tree = memo(function Tree({ doc }: { doc: RobotDefinition }) {
       const e = doc.edits[n.id]
       const depth = filter ? 0 : (parent?.depth ?? -1) + 1
       const hidden = !!(e?.hidden || parent?.hidden)
-      const role = e?.role ?? parent?.role
+      const role = e?.link ?? e?.role ?? parent?.role
       visible.set(n.id, { depth, hidden, role })
       const label = labels.get(n.id) ?? n.label
       if (filter && !`${label} ${role ?? 'unmapped'}`.toLowerCase().includes(filter.toLowerCase()))
@@ -525,10 +526,22 @@ export function AssemblyExplorer() {
           ) : (
             <section>
               <h3>Procedural model</h3>
-              <p>Drop a GLB here or keep the starter chassis and configure its drive.</p>
+              <p>Drop a STEP or GLB here, or configure the starter chassis.</p>
               <button type="button" onClick={example}>
                 <FolderOpen />
                 Open Atlas example
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (mayReplace()) {
+                    replace({ doc: relay(), model: null }, 'Physics')
+                    setBuild({ item: '@transport' })
+                  }
+                }}
+              >
+                <FolderOpen />
+                Open Relay example
               </button>
             </section>
           )}
@@ -803,7 +816,8 @@ function Configure({ info }: { info: ReturnType<typeof inspectAssembly> }) {
           <>
             <p>
               Pick the body, then each wheel group. Assign the same role to parts that move
-              together.
+              together. Bind mechanism parts to a joint from Physics, modeled at joint position
+              zero.
             </p>
             <label>
               Assign part
@@ -824,6 +838,23 @@ function Configure({ info }: { info: ReturnType<typeof inspectAssembly> }) {
                 ))}
               </select>
             </label>
+            {!!doc.physics?.links.length && (
+              <label>
+                Moves with joint
+                <select
+                  disabled={!selected}
+                  value={doc.edits[selected]?.link ?? ''}
+                  onChange={(e) => nodeEdit(selected, { link: e.target.value || undefined })}
+                >
+                  <option value="">Body</option>
+                  {doc.physics.links.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.name} · {j.kind}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               <input
                 type="checkbox"
@@ -1003,10 +1034,7 @@ export function BuilderInspector() {
             </section>
             <section>
               <h3>Local files</h3>
-              <p>
-                GLB or embedded glTF 2.0 up to 48 MiB. Export solid colors without textures or
-                compression.
-              </p>
+              <p>STEP (.step or .stp), GLB, or embedded glTF 2.0 up to 48 MiB.</p>
               <p>
                 Open a .twin package to restore a whole robot, or a JSON drive profile for a
                 generated chassis.

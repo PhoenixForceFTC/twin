@@ -32,7 +32,9 @@ export interface Prop extends Volume {
   fixed: boolean
   mass: number
 }
+import { checkTransport, type Transport, type Inventory } from './transport.ts'
 export interface PhysicsSpec {
+  transport?: Transport
   version: 1
   center: Vector
   force: number
@@ -166,6 +168,7 @@ export function validatePhysics(p: PhysicsSpec) {
     'Limit colliders and field objects to 32 each',
   )
   checkMechanics(p, claim)
+  if (p.transport !== undefined) checkTransport(p.transport, p.links)
   for (const o of p.objects) {
     volume(o)
     const [x, y, z] = halfExtents(o)
@@ -216,6 +219,7 @@ export interface Collision {
   started: boolean
 }
 export interface PhysicalState {
+  inventory?: Inventory
   joints: JointState[]
   readings: Reading[]
   bodies: BodyState[]
@@ -232,6 +236,8 @@ export interface Solution {
   physics: PhysicalState
 }
 export interface Backend {
+  readonly gates?: readonly string[]
+  readonly initialPose?: Pose
   readonly version: string
   readonly stepMs?: number
   reset(size: RobotConfig): PhysicalState

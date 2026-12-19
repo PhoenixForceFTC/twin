@@ -1,13 +1,15 @@
 import {
+  displacements,
   identity,
   ids,
   pivot,
+  type JointState,
   type Frame,
   type Vector,
   type Role,
   type RobotDefinition,
 } from '@twin/core'
-import { Box3, Euler, Matrix4, Mesh, Quaternion, Vector3 } from 'three'
+import { Box3, Euler, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three'
 import { objects, type Model } from './asset'
 
 export const renderPoint = ([x, y, z]: Vector) => new Vector3(x, z, -y)
@@ -114,9 +116,32 @@ export function assemble(model: Model, d: RobotDefinition) {
   const { parts, box } = layout(model, d)
   const byObject = new Map<string, string>()
   const spins: ((angles: readonly number[]) => void)[] = []
+  const links = d.physics?.links ?? []
+  const index = new Map(links.map((j, i) => [j.id, i]))
+  // Each node follows the nearest bound joint at or above it, or the chassis (-1).
+  const carrier = new Map<string, number>()
+  const moved: { o: Object3D; own: number; above: number; rest: Matrix4; parent: Matrix4 }[] = []
+  const parents = new Map<string, string | null>()
+  for (const n of model.asset.nodes) {
+    parents.set(n.id, n.parent)
+    const above = carrier.get(n.parent ?? '') ?? -1
+    const link = d.edits[n.id]?.link
+    const own = link === undefined ? above : (index.get(link) ?? above)
+    carrier.set(n.id, own)
+  }
   for (const [id, o] of objects(root)) {
     const p = parts.get(id)
     if (!p) continue
+    const link = d.edits[id]?.link
+    if (link !== undefined) {
+      moved.push({
+        o,
+        own: carrier.get(id) ?? -1,
+        above: carrier.get(parents.get(id) ?? '') ?? -1,
+        rest: p.world,
+        parent: p.parent,
+      })
+    }
     byObject.set(o.uuid, id)
     o.matrixAutoUpdate = false
     o.matrix.copy(p.local)
@@ -138,13 +163,42 @@ export function assemble(model: Model, d: RobotDefinition) {
       o.matrixWorldNeedsUpdate = true
     })
   }
+  const shifts = links.map(() => new Matrix4())
+  const place = new Matrix4()
+  const turn = new Quaternion()
+  const inverse = basis.clone().invert()
+  const unit = new Vector3(1, 1, 1)
+  const still = new Matrix4()
+  let last = ''
+  function pose(joints?: readonly JointState[]) {
+    if (!d.physics || !moved.length) return
+    const positions = links.map((j) => joints?.find((s) => s.id === j.id)?.position ?? 0)
+    const key = positions.join()
+    if (key === last) return
+    last = key
+    displacements(d.physics, positions).forEach((t, i) => {
+      const [x, y, z, w] = t.rotation
+      turn.set(x, y, z, w).premultiply(basis).multiply(inverse)
+      shifts[i]?.compose(renderPoint(t.position), turn, unit)
+    })
+    for (const m of moved) {
+      const above = shifts[m.above] ?? still
+      place.copy(above).multiply(m.parent).invert()
+      m.o.matrix
+        .copy(place)
+        .multiply(shifts[m.own] ?? still)
+        .multiply(m.rest)
+      m.o.matrixWorldNeedsUpdate = true
+    }
+  }
   return {
     root,
     parts,
     box,
     byObject,
-    animate: (angles: readonly number[]) => {
+    animate: (angles: readonly number[], joints?: readonly JointState[]) => {
       for (const spin of spins) spin(angles)
+      pose(joints)
     },
   }
 }

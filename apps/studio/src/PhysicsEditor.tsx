@@ -1,3 +1,4 @@
+import { TransportEditor } from './TransportEditor'
 import { calibrationFields, type Calibration } from '@twin/core'
 import {
   mechanism,
@@ -31,7 +32,13 @@ export function PhysicsTree() {
   const choose = (id: string) => setBuild({ item: id })
   const row = (id: string, label: string) => (
     <button type="button" key={id} aria-pressed={item === id} onClick={() => choose(id)}>
-      <span>{id === '@reference' ? 'Reference' : id || 'Chassis'}</span>
+      <span>
+        {id === '@transport'
+          ? 'Piece transport'
+          : id === '@reference'
+            ? 'Reference'
+            : id || 'Chassis'}
+      </span>
       <small>{label}</small>
     </button>
   )
@@ -81,6 +88,7 @@ export function PhysicsTree() {
           />
           Collider preview
         </label>
+        {row('@transport', p.transport?.mode ?? 'Set up')}
         {row('@reference', 'Calibration')}
       </section>
       <section>
@@ -320,7 +328,9 @@ export function PhysicsInspector() {
         <p>Edits enable physics on apply. Check each volume against the model.</p>
         {error && <p role="alert">{error}</p>}
       </section>
-      {item === '@reference' ? (
+      {item === '@transport' ? (
+        <TransportEditor p={p} patch={patch} />
+      ) : item === '@reference' ? (
         <Reference />
       ) : link ? (
         <LinkEditor link={link} key={item} />

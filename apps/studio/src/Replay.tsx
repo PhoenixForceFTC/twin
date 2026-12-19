@@ -1,3 +1,4 @@
+import { Analysis, AnalysisLayers } from './Navigation'
 import { HZ, SPEEDS, parseRun, runLimit, type Speed } from '@twin/core'
 import {
   Circle,
@@ -15,6 +16,8 @@ import {
 import { useRef, useMemo, useState } from 'react'
 import { useBuild, verified, withProfile } from './builder'
 import {
+  playback,
+  telemetryText,
   startCapture,
   stopCapture,
   showRun,
@@ -32,12 +35,20 @@ import t from './Studio.module.css'
 
 export function RecordButton() {
   const active = useStudio((s) => s.capturing)
+  const practice = useStudio((s) => s.snapshot.practice)
   return (
     <button
       className={s.record}
+      disabled={practice?.period === 'Complete' && !active}
       type="button"
       aria-pressed={active}
-      title={active ? 'Stop recording' : 'Record up to 30 seconds from this tick'}
+      title={
+        active
+          ? 'Stop recording'
+          : practice && practice.period !== 'Free'
+            ? 'Record match samples and events'
+            : 'Record up to 30 seconds from this tick'
+      }
       onClick={() => {
         if (active) stopCapture()
         else startCapture(withProfile(sim.size))
@@ -71,6 +82,7 @@ export function ReviewButton() {
         type="button"
         aria-pressed={review}
         onClick={() => {
+          if (useStudio.getState().javaControl) playback('pause')
           if (active) stopCapture()
           const run = useStudio.getState().clip
           if (run) showRun(run)
@@ -158,6 +170,7 @@ export function Timeline() {
     [markers, end],
   )
   if (!review) return null
+  const elapsed = (i: number) => (review.frames[i]?.tick ?? 0) - (review.frames[0]?.tick ?? 0)
   function download() {
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(review)], { type: 'application/json' }),
@@ -172,7 +185,7 @@ export function Timeline() {
     <footer className={s.timeline}>
       <div>
         <Clock3 />
-        <strong>{stamp(cursor)}</strong> / {stamp(end)}
+        <strong>{stamp(elapsed(cursor))}</strong> / {stamp(elapsed(end))}
         <span>
           Tick {snapshot.tick} · {HZ} Hz
         </span>
@@ -197,7 +210,7 @@ export function Timeline() {
             <button
               key={n}
               type="button"
-              title={`${stamp(m.index)} · ${m.label}`}
+              title={`${stamp(elapsed(m.index))} · ${m.label}`}
               style={{ left: `${n / 5}%` }}
               onClick={() => scrub(m.index)}
             />
@@ -206,7 +219,7 @@ export function Timeline() {
       </section>
       <div>
         {Array.from({ length: 6 }, (_, n) => (
-          <span key={String(n * 20)}>{stamp(Math.round((n * end) / 5))}</span>
+          <span key={String(n * 20)}>{stamp(elapsed(Math.round((n * end) / 5)))}</span>
         ))}
       </div>
     </footer>
@@ -225,6 +238,7 @@ export function EventList() {
         Run events
       </h2>
       <div className={s.eventList}>
+        <AnalysisLayers />
         <h3>{review.definition.config.name}</h3>
         {review.definition.asset && asset?.id !== review.definition.asset.id && (
           <p>Showing the generated chassis. Load the matching robot to see its CAD.</p>
@@ -252,7 +266,7 @@ export function EventList() {
             aria-pressed={cursor === m.index}
             onClick={() => scrub(m.index)}
           >
-            {stamp(m.index)}
+            {stamp((review.frames[m.index]?.tick ?? 0) - (review.frames[0]?.tick ?? 0))}
             <span>{m.label}</span>
           </button>
         ))}
@@ -261,7 +275,13 @@ export function EventList() {
   )
 }
 export function RunInspector() {
-  const { snapshot: f, focusBody: id, physical: p } = useStudio()
+  const { snapshot: f, focusBody: id, physical: p, review } = useStudio()
+  const java = useStudio((s) => s.review?.java)
+  const index = useStudio((s) => s.cursor)
+  const telemetry = java?.entries.findLast((row) => row.index <= index && row.telemetry)?.telemetry
+  const reviewPiece = useStudio(
+    (s) => s.review?.environment?.field.entities.find((e) => e.id === id)?.piece,
+  )
   const body = f.physics?.bodies.find((b) => b.id === id)
   return (
     <aside className={t.inspector}>
@@ -270,6 +290,52 @@ export function RunInspector() {
         Recorded state
       </h2>
       <div className={s.details}>
+        {review?.auto && <Analysis run={review} />}
+        {f.practice && (
+          <>
+            <h3>
+              {f.practice.ruleset} · {f.practice.period}
+            </h3>
+            {f.practice.total} supported · {f.practice.estimate} estimate
+            <p>
+              {f.physics?.inventory?.held.length ?? 0} held · {f.physics?.inventory?.launched ?? 0}{' '}
+              launched
+            </p>
+            {f.practice.events.map((e) => (
+              <div key={e.action + e.piece}>
+                {e.action} {e.piece} · {e.status} +{e.points}
+              </div>
+            ))}
+          </>
+        )}
+        {java && (
+          <>
+            <h3>Java · recorded only</h3>
+            <div style={{ overflowWrap: 'anywhere' }}>{java.program}</div>
+            <p title={java.digest}>
+              Link {java.runtime} · FTC layer {java.compatibility}
+              <br />
+              {java.digest.slice(0, 10)}
+            </p>
+            <h3>Applied power · FL FR RL RR</h3>
+            {f.powers.map((v) => format(v)).join(' / ')}
+            <h3>Last Java telemetry</h3>
+            <div style={{ overflowWrap: 'anywhere' }}>
+              {telemetry?.map(([k, v], i) => (
+                <div key={k + String(i)}>
+                  {k} · <span title={v}>{telemetryText(v)}</span>
+                </div>
+              )) ?? 'No update yet'}
+            </div>
+            {java.entries
+              .filter((e) => e.index === index && e.event)
+              .map((e) => (
+                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }} key={e.event}>
+                  {e.event}
+                </pre>
+              ))}
+          </>
+        )}
         <label>
           Inspect body
           <select
@@ -289,6 +355,13 @@ export function RunInspector() {
         {(body?.position ?? [f.pose.x, f.pose.y, 0]).map((v) => format(v, 3)).join(' / ')}
         <h3>Velocity · m/s</h3>
         {(body?.velocity ?? [f.velocity.x, f.velocity.y, 0]).map((v) => format(v, 3)).join(' / ')}
+        {reviewPiece && (
+          <p>
+            {reviewPiece.kind} · {reviewPiece.alliance ?? 'Neutral'} ·{' '}
+            {f.physics?.inventory?.held.find((h) => h.id === id)?.phase ??
+              (f.physics?.inventory?.candidate === id ? 'capturing' : 'free')}
+          </p>
+        )}
         {body && (
           <>
             <h3>Rotation · xyzw</h3>

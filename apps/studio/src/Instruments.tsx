@@ -282,6 +282,7 @@ export function Trajectory() {
     peak = useStudio((s) => s.peak)
   const [selected, set] = useState(current || 'Straight acceleration')
   const { x, y, heading } = state.pose
+  const origin = useStudio((s) => s.environment?.scenario.pose)
   const total = scenarios[current]?.reduce((n, [ticks]) => n + ticks, 0)
   return (
     <div className={s.experiment}>
@@ -305,7 +306,7 @@ export function Trajectory() {
       </div>
       {(
         [
-          ['Displacement', Math.hypot(x, y), 'm'],
+          ['Displacement', Math.hypot(x - (origin?.x ?? 0), y - (origin?.y ?? 0)), 'm'],
           ['Path length', distance, 'm'],
           ['Elapsed', state.tick / HZ, 's'],
           ['Peak speed', peak, 'm/s'],

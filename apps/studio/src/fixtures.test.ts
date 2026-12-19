@@ -25,11 +25,11 @@ it('retains original CAD, hierarchy and stable references across renames', async
   expect(spies.length).toBeGreaterThan(4)
   for (const spy of spies) expect(spy).toHaveBeenCalledOnce()
 })
-it('accepts a flattened model and rejects invalid, external and unsupported files', async () => {
+it('accepts a flattened model and rejects invalid and external files', async () => {
   const flat = await fixture('flat')
   expect(flat.asset.nodes.filter((n) => n.mesh)).toHaveLength(1)
   release(flat.root)
-  for (const name of ['external.gltf', 'invalid.glb', 'unsupported.step'])
+  for (const name of ['external.gltf', 'invalid.glb', 'invalid.step'])
     await expect(loadModel(file(`fixtures/${name}`), name)).rejects.toThrow()
 })
 
@@ -177,4 +177,59 @@ it('loads embedded glTF data and rejects cycles and exaggerated accessors before
   delete json.nodes[0].children
   json.accessors[0].count = 100000000
   await expect(parse()).rejects.toThrow(/oversized/)
+})
+
+import { defaults, displacements, mechanism, rotate, starter, type Vector } from '@twin/core'
+it('moves CAD bound to nested joints and returns it at position zero', async () => {
+  const m = await fixture('atlas')
+  const d = example()
+  const arm = { ...mechanism('arm'), axis: [0, 0, 1] as Vector }
+  const slide = { ...mechanism('slide'), parent: 'arm' }
+  d.physics = { ...defaults(starter), links: [arm, slide] }
+  d.edits.n1 = { link: 'arm' }
+  d.edits.n3 = { link: 'slide' }
+  const a = assemble(m, d)
+  const at = (id: string) => {
+    const o = objects(a.root).get(id)
+    if (!o) throw Error(`missing ${id}`)
+    a.root.updateMatrixWorld()
+    return o.getWorldPosition(new Vector3())
+  }
+  const idle = {
+    kind: 'revolute',
+    drive: null,
+    velocity: 0,
+    command: 0,
+    shaftRate: 0,
+    encoder: 0,
+    limit: 0,
+  } as const
+  const rest = { n2: at('n2'), n3: at('n3'), n5: at('n5') }
+  const q = [0.7, 0.12]
+  const moved = displacements(d.physics, q)
+  const expected = (v: Vector3, k: 0 | 1) => {
+    const t = moved[k]
+    if (!t) throw Error('missing displacement')
+    const r = rotate(t.rotation, point(v))
+    return renderPoint([r[0] + t.position[0], r[1] + t.position[1], r[2] + t.position[2]])
+  }
+  const joints = q.map((position, i) => ({ ...idle, id: d.physics?.links[i]?.id ?? '', position }))
+  a.animate([0, 0, 0, 0], joints)
+  expect(at('n2').distanceTo(expected(rest.n2, 0))).toBeLessThan(1e-7)
+  expect(at('n3').distanceTo(expected(rest.n3, 1))).toBeLessThan(1e-7)
+  expect(at('n5').distanceTo(rest.n5)).toBeLessThan(1e-9)
+  expect(at('n2').distanceTo(rest.n2)).toBeGreaterThan(0.01)
+  a.animate([0, 0, 0, 0])
+  for (const [id, v] of Object.entries(rest)) expect(at(id).distanceTo(v)).toBeLessThan(1e-9)
+})
+import { setBuild } from './builder'
+it('returns parts to the body when their joint is deleted', () => {
+  const doc = example()
+  const physics = { ...defaults(starter), links: [mechanism('arm'), mechanism('roller')] }
+  setBuild({
+    doc: { ...doc, physics, edits: { ...doc.edits, n3: { link: 'arm', alias: 'Spine' } } },
+  })
+  edit({ physics: { ...physics, links: [mechanism('roller')] } })
+  expect(current().doc.edits.n3).toEqual({ alias: 'Spine' })
+  expect(current().doc.edits.n1).toEqual({ role: 'chassis' })
 })

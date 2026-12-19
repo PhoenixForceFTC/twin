@@ -4,6 +4,7 @@ import { clamp, mapWheels, type Wheels } from './drive.ts'
 export interface MotorCommand {
   name: string
   power: number
+  zeroPower?: ZeroPower
 }
 export interface MotorReading extends MotorCommand {
   direction: Direction
@@ -21,23 +22,39 @@ export function hardware(
   rates: Wheels,
   encoders: Wheels,
   headingRad: number,
+  policies?: readonly ZeroPower[],
 ): HardwareState {
-  return { imu: { name: 'imu', headingRad }, motors: mapMotorReadings(c, powers, rates, encoders) }
+  return {
+    imu: { name: 'imu', headingRad },
+    motors: mapMotorReadings(c, powers, rates, encoders, policies),
+  }
 }
-function mapMotorReadings(c: RobotConfig, powers: Wheels, rates: Wheels, encoders: Wheels) {
+function mapMotorReadings(
+  c: RobotConfig,
+  powers: Wheels,
+  rates: Wheels,
+  encoders: Wheels,
+  policies?: readonly ZeroPower[],
+) {
   return ids.map((id, i) => ({
     ...c.motors[id],
-    zeroPower: c.zeroPower,
+    zeroPower: policies?.[i] ?? c.zeroPower,
     power: powers[i] ?? 0,
     velocityRadSec: (rates[i] ?? 0) * c.ratio,
     encoderTicks: encoders[i] ?? 0,
   }))
 }
-export function respond(previous: Wheels, target: Wheels, c: RobotConfig, dt: number): Wheels {
+export function respond(
+  previous: Wheels,
+  target: Wheels,
+  c: RobotConfig,
+  dt: number,
+  policies?: readonly ZeroPower[],
+): Wheels {
   return mapWheels((i) => {
     const v = previous[i],
       goal = target[i]
-    const coast = goal === 0 && c.zeroPower === 'coast'
+    const coast = goal === 0 && (policies?.[i] ?? c.zeroPower) === 'coast'
     const stopping = v * goal < 0 || Math.abs(v) > Math.abs(goal)
     const cap = ((stopping ? c.decel : c.accel) * dt) / c.radius
     const fraction = -Math.expm1(-dt / (coast ? c.coast : c.response))

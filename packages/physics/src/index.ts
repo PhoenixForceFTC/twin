@@ -1,4 +1,7 @@
 import {
+  type Environment,
+  type Entity,
+  validateEnvironment,
   orientation,
   multiply,
   axisRotation,
@@ -10,6 +13,7 @@ import {
   type Reading,
 } from '@twin/core'
 import { vec, tuple, quaternion, connect } from './joints.ts'
+import { Conveyor } from './transport.ts'
 import R from '@dimforge/rapier3d-compat'
 import {
   DT,
@@ -80,8 +84,11 @@ class Scene {
   readonly spec: PhysicsSpec
   readonly chassis: R.RigidBody
   readonly inertia: number
+  conveyor?: Conveyor
   heading = 0
-  constructor(c: RobotConfig, p: PhysicsSpec) {
+  constructor(c: RobotConfig, p: PhysicsSpec, env?: Environment, entities?: Entity[]) {
+    const start = env?.scenario.pose
+    this.heading = start?.heading ?? 0
     this.config = c
     this.spec = p
     const { world } = this
@@ -93,6 +100,8 @@ class Scene {
     const inert = { x: (m * (l * l + h * h)) / 12, y: (m * (w * w + h * h)) / 12, z: this.inertia }
     this.chassis = world.createRigidBody(
       R.RigidBodyDesc.dynamic()
+        .setTranslation(start?.x ?? 0, start?.y ?? 0, 0)
+        .setRotation({ ...zero, z: Math.sin(this.heading / 2), w: Math.cos(this.heading / 2) })
         .enabledTranslations(true, true, false)
         .enabledRotations(false, false, true)
         .setGravityScale(0)
@@ -104,7 +113,18 @@ class Scene {
     )
     this.bodies.set('chassis', this.chassis)
     try {
-      this.build()
+      this.build(env, entities)
+      if (env) this.checkClearance()
+      if (p.transport && entities && env)
+        this.conveyor = new Conveyor(
+          p.transport,
+          p,
+          entities,
+          this.chassis,
+          this.bodies,
+          this.solids,
+          env.field.side,
+        )
       for (const b of this.bodies.values()) b.recomputeMassPropertiesFromColliders()
     } catch (e) {
       this.free()
@@ -119,15 +139,36 @@ class Scene {
     this.names.set(collider.handle, id)
     this.solids.set(id, collider)
   }
-  build() {
-    const h = FIELD / 2,
+  // Check the candidate world without stepping it. Fixed compound components may overlap.
+  checkClearance() {
+    const entries = [...this.solids]
+    for (const [id, a] of entries) {
+      const group = a.collisionGroups() >>> 16
+      if (a.isSensor() || (group !== robot && group !== movable)) continue
+      for (const [other, b] of entries) {
+        const target = b.collisionGroups() >>> 16
+        if (
+          b.isSensor() ||
+          a === b ||
+          target === robot ||
+          (group === movable && target === movable && id > other)
+        )
+          continue
+        const contact = a.contactCollider(b, 0)
+        if (contact && contact.distance < -0.00001)
+          throw RangeError(`Initial overlap between ${id} and ${other}`)
+      }
+    }
+  }
+  build(env?: Environment, entities?: Entity[]) {
+    const h = (env?.field.side ?? FIELD) / 2,
       t = 0.05,
-      z = WALL_HEIGHT / 2
+      z = (env?.field.wallHeight ?? WALL_HEIGHT) / 2
     this.add(
       'floor',
       R.ColliderDesc.cuboid(h, h, t)
         .setTranslation(0, 0, -t)
-        .setFriction(0.6)
+        .setFriction(env?.scenario.friction ?? 0.6)
         .setCollisionGroups(groups(ground)),
     )
     for (const k of [-1, 1]) {
@@ -144,7 +185,17 @@ class Scene {
           .setCollisionGroups(groups(field)),
       )
     }
-    for (const o of this.spec.objects) {
+    for (const o of entities ?? this.spec.objects) {
+      if (entities && o.fixed) {
+        if ('role' in o && o.role === 'retained') continue
+        this.add(
+          o.id,
+          shape(o)
+            .setTranslation(...o.position)
+            .setCollisionGroups(groups(field)),
+        )
+        continue
+      }
       const desc = o.fixed
         ? R.RigidBodyDesc.fixed()
         : R.RigidBodyDesc.dynamic()
@@ -161,7 +212,7 @@ class Scene {
         b,
       )
     }
-    const rest = restBodies(this.spec)
+    const rest = restBodies(this.spec, env?.scenario.pose)
     for (const j of this.spec.links) {
       const parent = this.bodies.get(j.parent),
         pose = rest.find((b) => b.id === j.id)
@@ -260,6 +311,7 @@ class Scene {
       }
     })
     return {
+      ...(this.conveyor ? { inventory: this.conveyor.snapshot() } : {}),
       joints: this.joints.map((j) => j.read()),
       readings: this.sense(),
       bodies,
@@ -289,6 +341,7 @@ class Scene {
     b.resetTorques(false)
     b.addForce(vec(force), Math.hypot(...force) > 0.001)
     b.addTorque({ x: 0, y: 0, z: torque }, Math.abs(torque) > 0.001)
+    this.conveyor?.step(this.heading, commands)
     this.world.step(this.queue)
     const at = b.translation(),
       q = b.rotation(),
@@ -311,12 +364,25 @@ export class RapierBackend implements Backend {
   readonly version = R.version()
   stepMs = 0
   #clock?: () => number
-  constructor(spec?: PhysicsSpec, clock?: () => number) {
+  #environment?: Environment
+  get gates() {
+    const t = this.#spec?.transport
+    return t ? [t.intake.joint, t.feed.joint] : []
+  }
+  get initialPose() {
+    const start = this.#environment?.scenario.pose
+    return start && { ...start }
+  }
+  constructor(spec?: PhysicsSpec, clock?: () => number, environment?: Environment) {
+    this.#environment = environment && JSON.parse(JSON.stringify(environment))
     this.#clock = clock
     this.#spec = spec && JSON.parse(JSON.stringify(validatePhysics(spec)))
   }
   reset(config: RobotConfig) {
-    const next = new Scene(validateConfig(config), validatePhysics(this.#spec ?? defaults(config)))
+    const size = validateConfig(config)
+    const spec = validatePhysics(this.#spec ?? defaults(size))
+    const entities = this.#environment && validateEnvironment(this.#environment, size, spec)
+    const next = new Scene(size, spec, this.#environment, entities)
     let first: PhysicalState
     try {
       first = next.read()

@@ -2,6 +2,9 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+apps/studio/.playwright-dist/
 .DS_Store
 *.tsbuildinfo
 .pnpm-store/
+runtimes/java/.gradle/
+runtimes/java/build/
