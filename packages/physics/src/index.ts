@@ -1,4 +1,6 @@
 import {
+  matter,
+  rollerIds,
   type Environment,
   type Entity,
   validateEnvironment,
@@ -13,10 +15,12 @@ import {
   type Reading,
 } from '@twin/core'
 import { vec, tuple, quaternion, connect } from './joints.ts'
-import { Conveyor } from './transport.ts'
+import { physicalWorld, rocker, shell, settings, type BallSettings } from './matter.ts'
+export type { BallSettings } from './matter.ts'
+import { RollerTrain } from './rollers.ts'
+import { Conveyor, fieldGroup as field, movableGroup as movable } from './transport.ts'
 import R from '@dimforge/rapier3d-compat'
 import {
-  DT,
   FIELD,
   WALL_HEIGHT,
   clamp,
@@ -65,16 +69,15 @@ function shape(v: Volume) {
     .setFriction(v.friction)
     .setRestitution(v.restitution)
 }
+const noCommands = new Map<string, number>()
 const robot = 1,
-  field = 2,
-  ground = 4,
-  movable = 8
+  ground = 4
 const groups = (member: number, mask = 65535) => (member << 16) | mask
 function wrap(angle: number) {
   return Math.atan2(Math.sin(angle), Math.cos(angle))
 }
 class Scene {
-  readonly world = new R.World({ x: 0, y: 0, z: -9.81 })
+  readonly world = physicalWorld()
   readonly queue = new R.EventQueue(true)
   readonly bodies = new Map<string, R.RigidBody>()
   readonly names = new Map<number, string>()
@@ -84,17 +87,24 @@ class Scene {
   readonly spec: PhysicsSpec
   readonly chassis: R.RigidBody
   readonly inertia: number
+  readonly passive: (() => void)[] = []
+  readonly model: BallSettings
   conveyor?: Conveyor
+  rollers?: RollerTrain
   heading = 0
-  constructor(c: RobotConfig, p: PhysicsSpec, env?: Environment, entities?: Entity[]) {
+  constructor(
+    c: RobotConfig,
+    p: PhysicsSpec,
+    env?: Environment,
+    entities: Entity[] | undefined = undefined,
+    model: BallSettings = settings({}),
+  ) {
+    this.model = model
     const start = env?.scenario.pose
     this.heading = start?.heading ?? 0
     this.config = c
     this.spec = p
     const { world } = this
-    world.timestep = DT
-    world.numSolverIterations = 8
-    world.maxCcdSubsteps = 4
     const { width: w, length: l, height: h, mass: m } = c
     this.inertia = (m * (w * w + l * l)) / 12
     const inert = { x: (m * (l * l + h * h)) / 12, y: (m * (w * w + h * h)) / 12, z: this.inertia }
@@ -115,6 +125,16 @@ class Scene {
     try {
       this.build(env, entities)
       if (env) this.checkClearance()
+      if (p.rollers)
+        this.rollers = new RollerTrain(
+          p.rollers,
+          p,
+          entities ?? [],
+          this.chassis,
+          this.bodies,
+          this.solids,
+          env?.field.side ?? FIELD,
+        )
       if (p.transport && entities && env)
         this.conveyor = new Conveyor(
           p.transport,
@@ -168,7 +188,8 @@ class Scene {
       'floor',
       R.ColliderDesc.cuboid(h, h, t)
         .setTranslation(0, 0, -t)
-        .setFriction(env?.scenario.friction ?? 0.6)
+        .setFriction(env?.scenario.friction ?? matter.tileFriction.value)
+        .setRestitution(matter.tileRestitution.value)
         .setCollisionGroups(groups(ground)),
     )
     for (const k of [-1, 1]) {
@@ -176,12 +197,16 @@ class Scene {
         k > 0 ? 'east' : 'west',
         R.ColliderDesc.cuboid(t, h + 2 * t, z)
           .setTranslation(k * (h + t), 0, z)
+          .setFriction(matter.wallFriction.value)
+          .setRestitution(matter.wallRestitution.value)
           .setCollisionGroups(groups(field)),
       )
       this.add(
         k > 0 ? 'north' : 'south',
         R.ColliderDesc.cuboid(h, t, z)
           .setTranslation(0, k * (h + t), z)
+          .setFriction(matter.wallFriction.value)
+          .setRestitution(matter.wallRestitution.value)
           .setCollisionGroups(groups(field)),
       )
     }
@@ -194,6 +219,13 @@ class Scene {
             .setTranslation(...o.position)
             .setCollisionGroups(groups(field)),
         )
+        continue
+      }
+      if ('piece' in o && o.piece && !o.fixed) {
+        const ball = shell(this.world, o, this.model)
+        this.bodies.set(o.id, ball.body)
+        this.add(o.id, ball.desc.setCollisionGroups(groups(movable)), ball.body)
+        this.passive.push(ball.apply)
         continue
       }
       const desc = o.fixed
@@ -211,6 +243,13 @@ class Scene {
           .setCollisionGroups(groups(o.fixed ? field : movable)),
         b,
       )
+    }
+    for (const r of env?.field.rockers ?? []) {
+      const assembly = rocker(this.world, r)
+      this.bodies.set(r.id, assembly.body)
+      this.passive.push(assembly.apply)
+      for (const { id, desc } of assembly.parts)
+        this.add(id, desc.setCollisionGroups(groups(field, robot | movable)), assembly.body)
     }
     const rest = restBodies(this.spec, env?.scenario.pose)
     for (const j of this.spec.links) {
@@ -310,9 +349,17 @@ class Scene {
         asleep: b.isSleeping(),
       }
     })
+    const joints = this.joints.map((j) => j.read())
+    const yaw = joints.find((j) => j.id === this.spec.rollers?.turret)
+    const rollers = this.rollers?.sense(yaw?.position ?? 0)
+    const intake = joints.findIndex((j) => j.id === this.spec.rollers?.intake)
+    const sample = joints[intake]
+    if (sample && this.rollers && rollers)
+      joints[intake] = this.rollers.intakeJoint(sample, rollers.yawTicks)
     return {
+      ...(this.rollers ? { inventory: this.rollers.snapshot(), rollers } : {}),
       ...(this.conveyor ? { inventory: this.conveyor.snapshot() } : {}),
-      joints: this.joints.map((j) => j.read()),
+      joints,
       readings: this.sense(),
       bodies,
       force,
@@ -324,7 +371,8 @@ class Scene {
     }
   }
   step(target: Motion, commands: ReadonlyMap<string, number>): Solution {
-    for (const j of this.joints) j.drive(commands)
+    for (const [i, j] of this.joints.entries())
+      j.drive(this.spec.links[i]?.id === this.spec.rollers?.intake ? noCommands : commands)
     const b = this.chassis,
       p = this.spec,
       m = this.config.mass
@@ -333,7 +381,7 @@ class Scene {
       dy = target.y - v.y
     const scale = Math.min(
       m / 0.055,
-      Math.min(p.force, p.grip * m * 9.81) / Math.max(1e-12, Math.hypot(dx, dy)),
+      Math.min(p.force, p.grip * m * matter.gravity.value) / Math.max(1e-12, Math.hypot(dx, dy)),
     )
     const force: Vector = [dx * scale, dy * scale, 0]
     const torque = clamp(((target.turn - b.angvel().z) * this.inertia) / 0.045, p.torque)
@@ -341,7 +389,9 @@ class Scene {
     b.resetTorques(false)
     b.addForce(vec(force), Math.hypot(...force) > 0.001)
     b.addTorque({ x: 0, y: 0, z: torque }, Math.abs(torque) > 0.001)
+    this.rollers?.step(this.heading, commands)
     this.conveyor?.step(this.heading, commands)
+    for (const apply of this.passive) apply()
     this.world.step(this.queue)
     const at = b.translation(),
       q = b.rotation(),
@@ -366,6 +416,7 @@ export class RapierBackend implements Backend {
   #clock?: () => number
   #environment?: Environment
   get gates() {
+    if (this.#spec?.rollers) return [...rollerIds, this.#spec.rollers.intake]
     const t = this.#spec?.transport
     return t ? [t.intake.joint, t.feed.joint] : []
   }
@@ -373,7 +424,14 @@ export class RapierBackend implements Backend {
     const start = this.#environment?.scenario.pose
     return start && { ...start }
   }
-  constructor(spec?: PhysicsSpec, clock?: () => number, environment?: Environment) {
+  #model: BallSettings
+  constructor(
+    spec?: PhysicsSpec,
+    clock?: () => number,
+    environment?: Environment,
+    balls: Partial<BallSettings> = {},
+  ) {
+    this.#model = settings(balls)
     this.#environment = environment && JSON.parse(JSON.stringify(environment))
     this.#clock = clock
     this.#spec = spec && JSON.parse(JSON.stringify(validatePhysics(spec)))
@@ -382,7 +440,7 @@ export class RapierBackend implements Backend {
     const size = validateConfig(config)
     const spec = validatePhysics(this.#spec ?? defaults(size))
     const entities = this.#environment && validateEnvironment(this.#environment, size, spec)
-    const next = new Scene(size, spec, this.#environment, entities)
+    const next = new Scene(size, spec, this.#environment, entities, this.#model)
     let first: PhysicalState
     try {
       first = next.read()
@@ -394,6 +452,34 @@ export class RapierBackend implements Backend {
     this.dispose()
     this.#scene = next
     return first
+  }
+  // Opt-in solved diagnostics. Keep additional vectors out of bounded run files.
+  inspect(id: string) {
+    const scene = this.#scene,
+      b = scene?.bodies.get(id)
+    if (!scene || !b) return
+    const hinge = this.#environment?.field.rockers?.find((r) => r.id === id)
+    const q = b.rotation()
+    return {
+      position: tuple(b.translation()),
+      velocity: tuple(b.linvel()),
+      angularVelocity: tuple(b.angvel()),
+      mass: b.mass(),
+      center: tuple(b.worldCom()),
+      inertia: tuple(b.principalInertia()),
+      force: tuple(b.userForce()),
+      torque: tuple(b.userTorque()),
+      timestep: scene.world.timestep,
+      iterations: scene.world.numSolverIterations,
+      ccd: scene.world.maxCcdSubsteps,
+      stepMs: this.stepMs,
+      hinge: hinge && {
+        pivot: [...hinge.pivot],
+        axis: [1, 0, 0],
+        angle: 2 * Math.atan2(q.x, q.w),
+        speed: b.angvel().x,
+      },
+    }
   }
   get mass() {
     return this.#scene?.chassis.mass()

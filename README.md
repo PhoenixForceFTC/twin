@@ -102,7 +102,8 @@ In **Simulate → Explorer**, open **Sandbox** under Scene. Opening the chooser 
 - Edit X, Y and yaw, move loose pieces, change floor friction or enable an optional practice block. Use **Save scenario** to download JSON. **Open field or scenario** reads a local file. Inspect it before loading. Your robot is separate.
 - Use **Diagnostic layers → Starts, zones and IDs**, **Field scale**, **Bounding box** or **Collider wireframes**. **Clean view** hides diagnostics.
 - Select **Drivetrain test** or **Mechanism bench** for practice props. Add joints through Build. Choose **Sandbox** to restore the robot's own props or to switch back to Kinematic.
-- HIVES are fixed. FLOWERS are rod cages with a base ring and backstop post. Their POLLEN are loose and can be pulled out through the window under the lower ring. Balls in CELLS, trays and off-field reserves are visual. See [source revisions, coordinates, scenarios and limitations](docs/ENVIRONMENTS.md) before planning paths.
+- BIOBUZZ 1.3.0 has independent pivoting HIVES and open CELLS. **All staged** includes three moving NECTAR in each raised CELL. **Loose only** leaves them out. FLOWER rings, pipes and backstops have collision surfaces. The tray and unassigned reserves stay visual until staged.
+- **Collider wireframes** shows each hinge axis and mass center. For tick traces, run `node examples/field.ts --trace hive-red` or replace the ID with `nectar-red-1`. See the [F1 results and calibration limits](docs/fidelity/MATTER.md) before using these scenarios to evaluate autonomous code.
 
 ## Try the physical sandbox
 
@@ -131,6 +132,10 @@ Open **Build**. It pauses the current run, clears held commands and isolates a d
 5. **Validate** or click **Simulate** to review errors and warnings. **Apply & simulate** resets the run, including pose, telemetry and script. Press **W** and inspect **Motors**. **Close** instead returns to the previous paused run. [Imported robot in motion](docs/imported-drive.png).
 
 Pick a part on screen or in the tree. Double-click its row or press **F** to focus. Use the eye to hide it. Select the robot name to edit the whole assembly. Drag the [translation or rotation gizmo](docs/alignment.png), switch World/Local axes, or type values and press Enter. Numeric offsets use robot axes. Snap uses 5 mm or 15°. Escape exits the tool. Undo and redo use Ctrl or Cmd + Z and Shift + Ctrl or Cmd + Z outside inputs. Camera controls remain available in both modes.
+
+For DAISY, run `node examples/daisy.mjs /path/to/DAISY.twin /private/output/DAISY-FORM.twin` with the original F0 package and a new output path. Import the corrected copy. Use **Diagnostic layers → Collider wireframes**, **Hide robot meshes** and **Wheel contacts and mounts** independently. Expand **Physics → Robot geometry** for local coordinates and IDs. See the [FORM verification and F3 handoff](docs/fidelity/FORM.md).
+
+For [F3 ACTUATE](docs/fidelity/ACTUATE.md), append a new private `ACTUATE.scenario.json` output path to that conversion command. Load it through **Choose environment** after applying the new robot. Under **Physics**, set intake +1 and linked transfer +0.70, spin up the wheel with **Target RPM**, then set **Gate open** to 1. Reverse both rollers to purge. Scroll to **descorer** and set 0 to deploy or 1 to stow. **Practice** lists held IDs. Pause releases roller demands and closes the gate on resumption. Existing geometry-only packages need reconversion.
 
 **Save** writes the full robot to this browser's Library on the current origin. After refreshing, choose Build → Library and select the saved row. Rename in Robot name and save again. Duplicate creates an independent draft. Confirm deletion using the trash button. Applying a draft and exporting a package do not save it locally. Export a **.twin** backup before clearing browser data or changing hosts. Open that file with Import file in another workspace. It receives a fresh ID. Storage can be limited by quota or private browsing.
 

@@ -32,9 +32,24 @@ export interface Entity extends Prop {
   // Off-field inventory. A named allocation leaves the tray when its alliance starts.
   reserveFor?: Alliance | null
   color: string
-  role: 'structure' | 'optional' | 'loose' | 'retained' | 'right'
+  role: 'structure' | 'optional' | 'loose' | 'retained' | 'right' | 'loaded'
+}
+// Local box surfaces carried by one passive, limited X-axis hinge.
+export interface Rocker {
+  id: string
+  pivot: Vector
+  initial: number
+  limit: number
+  mass: number
+  center: Vector
+  inertia: Vector
+  resistance: number
+  stroke: number
+  damping: number
+  parts: (Pick<Decoration, 'color' | 'size' | 'position' | 'rotation'> & { id: string })[]
 }
 export interface FieldDefinition {
+  rockers?: Rocker[]
   version: 1
   id: string
   name: string
@@ -105,7 +120,8 @@ function bounds(e: Prop, side: number) {
 export function validateField(f: FieldDefinition) {
   keys(
     f,
-    'version id name season revision ruleset source license limitations frame side wallHeight tiles friction zones starts entities visuals landmarks',
+    'version id name season revision ruleset source license limitations frame side wallHeight tiles friction zones starts entities visuals landmarks' +
+      (Object.hasOwn(f, 'rockers') ? ' rockers' : ''),
   )
   check(
     f.version === 1 &&
@@ -133,7 +149,7 @@ export function validateField(f: FieldDefinition) {
     list(f.starts, 16) &&
       f.starts.length &&
       list(f.zones, 24) &&
-      list(f.entities, 128) &&
+      list(f.entities, 320) &&
       list(f.visuals, 256),
     'Check starting poses and field resource limits',
   )
@@ -141,6 +157,40 @@ export function validateField(f: FieldDefinition) {
   function claim(id: string) {
     check(identifier(id) && !ids.has(id), 'Use unique field identifiers')
     ids.add(id)
+  }
+  if (Object.hasOwn(f, 'rockers')) {
+    check(!!f.rockers && list(f.rockers, 4), 'Invalid field hinges')
+    for (const r of f.rockers) {
+      keys(r, 'id pivot initial limit mass center inertia resistance stroke damping parts')
+      claim(r.id)
+      check(
+        triple(r.pivot, 2) &&
+          within(r.limit, 0.01, Math.PI / 2) &&
+          within(r.initial, -r.limit, r.limit) &&
+          within(r.mass, 0.01, 100) &&
+          triple(r.center, 1) &&
+          triple(r.inertia, 100) &&
+          r.inertia.every((n) => n >= 0.0001) &&
+          within(r.resistance, 0, 10) &&
+          within(r.stroke, 0, r.limit) &&
+          within(r.damping, 0, 50) &&
+          list(r.parts, 32) &&
+          r.parts.length > 0,
+        'Invalid field hinge',
+      )
+      for (const v of r.parts) {
+        keys(v, 'id color size position rotation')
+        claim(v.id)
+        check(
+          color(v.color) &&
+            triple(v.position, 1) &&
+            triple(v.rotation, 7) &&
+            triple(v.size, 1.5) &&
+            v.size.every((n) => n >= 0.001),
+          'Invalid hinge panel',
+        )
+      }
+    }
   }
   for (const s of f.starts) {
     keys(s, 'id alliance wall x y heading')
@@ -193,7 +243,7 @@ export function validateField(f: FieldDefinition) {
       check(
         identifier(e.piece.kind) &&
           (e.piece.alliance === null || alliance(e.piece.alliance)) &&
-          ['loose', 'retained', 'right'].includes(e.role) &&
+          ['loose', 'retained', 'right', 'loaded'].includes(e.role) &&
           e.size.every((n) => n === e.size[0]),
         'Invalid spherical piece',
       )
@@ -206,7 +256,7 @@ export function validateField(f: FieldDefinition) {
       )
     claim(e.id)
     check(
-      ['structure', 'optional', 'loose', 'retained', 'right'].includes(e.role) &&
+      ['structure', 'optional', 'loose', 'retained', 'right', 'loaded'].includes(e.role) &&
         typeof e.fixed === 'boolean' &&
         color(e.color) &&
         ['box', 'sphere', 'cylinder'].includes(e.shape) &&
@@ -237,7 +287,10 @@ export function validateField(f: FieldDefinition) {
   check(
     list(f.landmarks, 16) &&
       new Set(f.landmarks).size === f.landmarks.length &&
-      f.landmarks.every((id) => f.entities.some((e) => e.fixed && e.id === id)),
+      f.landmarks.every(
+        (id) =>
+          f.entities.some((e) => e.fixed && e.id === id) || f.rockers?.some((r) => r.id === id),
+      ),
     'Label up to 16 distinct fixed entities',
   )
   return f
@@ -355,6 +408,9 @@ export function validateEnvironment(env: Environment, c: Dimensions, p?: Physics
   )
   const robotIds = new Set(p && [...p.links, ...p.colliders, ...p.probes].map((v) => v.id))
   for (const e of field.entities) check(!robotIds.has(e.id), `Robot and field both use ${e.id}`)
+  for (const r of field.rockers ?? [])
+    for (const item of [r, ...r.parts])
+      check(!robotIds.has(item.id), `Robot and field both use ${item.id}`)
   const entities = placed(env, c)
   for (const e of entities) if (e.reserveFor === undefined) bounds(e, field.side)
   return entities

@@ -2,6 +2,8 @@ import type { Practice, Rules } from './competition.ts'
 export * from './competition.ts'
 export * from './field.ts'
 export * from './transport.ts'
+export * from './rollers.ts'
+import { rollerIds, rollerChannels } from './rollers.ts'
 export * from './mechanics.ts'
 import { FIELD, HZ, DT } from './constants.ts'
 import type { Backend, PhysicalState } from './physics.ts'
@@ -138,6 +140,13 @@ export class Simulation {
     return this.#commands.get(id)
   }
   setActuator(id: string, value: number) {
+    const channel = rollerIds.find((k) => k === id)
+    if (this.state.physics?.rollers && channel && Number.isFinite(value)) {
+      if (channel === 'speed') this.#commands.delete('flywheel')
+      if (channel === 'flywheel') this.#commands.delete('speed')
+      this.#commands.set(channel, Math.max(rollerChannels[channel][0], clamp(value, 1)))
+      return
+    }
     const joint = this.state.physics?.joints.find((j) => j.id === id)
     if (!Number.isFinite(value) || !joint || joint.kind === 'fixed')
       throw RangeError('Unknown actuator or non-finite command')
@@ -372,7 +381,8 @@ export class Simulation {
   sample() {
     const { pose, angles } = this.state
     const joints = this.state.physics?.joints
-    if (!this.running) return { pose, angles, joints }
+    const rollers = this.state.physics?.rollers
+    if (!this.running) return { pose, angles, joints, rollers }
     const a = this.#previous
     const mix = (start: number, end: number) => start + (end - start) * this.#remainder
     const interpolated = {
@@ -381,6 +391,7 @@ export class Simulation {
       heading: mix(a.pose.heading, pose.heading),
     }
     return {
+      rollers,
       pose: this.#backend ? interpolated : constrain(interpolated, this.size),
       angles: angles.map((end, i) => mix(a.angles[i] ?? end, end)),
       joints: joints?.map((j, i) => {
@@ -394,3 +405,4 @@ export * from './definition.ts'
 export * from './replay.ts'
 export * from './registry.ts'
 export * from './trajectory.ts'
+export * from './matter.ts'

@@ -15,11 +15,13 @@ import {
 } from '@twin/core'
 import { tuple, vec } from './joints.ts'
 
+export const fieldGroup = 2,
+  movableGroup = 8
 type Held = Inventory['held'][number] & { start: Vector; elapsed: number }
-export class Conveyor {
-  readonly spec: Transport
+export class PieceHandler<T, S extends Inventory['held'][number]> {
+  readonly spec: T
   readonly pieces: Entity[]
-  readonly slots: Held[] = []
+  readonly slots: S[] = []
   readonly bodies: Map<string, R.RigidBody>
   readonly solids: Map<string, R.Collider>
   readonly chassis: R.RigidBody
@@ -32,7 +34,7 @@ export class Conveyor {
   launched = 0
   placed = 0
   constructor(
-    spec: Transport,
+    spec: T,
     robot: PhysicsSpec,
     entities: Entity[],
     chassis: R.RigidBody,
@@ -70,7 +72,8 @@ export class Conveyor {
     const offset = vec(plus(to, tuple(start), -1))
     const ball = body.collider(0).shape
     for (const [key, c] of this.solids) {
-      if (c.parent() || key === 'floor') continue
+      // Include both fixed structures and moving field panels in the sweep.
+      if (key === 'floor' || (c.parent() && c.collisionGroups() >>> 16 !== fieldGroup)) continue
       if (c.castShape({ x: 0, y: 0, z: 0 }, ball, start, body.rotation(), offset, 0, 1, false))
         return false
     }
@@ -89,6 +92,8 @@ export class Conveyor {
     }
     return true
   }
+}
+export class Conveyor extends PieceHandler<Transport, Held> {
   step(heading: number, commands: ReadonlyMap<string, number>) {
     const t = this.spec
     const b = this.chassis
@@ -128,7 +133,7 @@ export class Conveyor {
         ) {
           if (this.clear(h.id)) {
             body.setBodyType(R.RigidBodyType.Dynamic, true)
-            body.collider(0).setCollisionGroups((8 << 16) | 65535)
+            body.collider(0).setCollisionGroups((movableGroup << 16) | 65535)
             body.setAngvel({ x: 0, y: 0, z: 0 }, true)
             body.setLinvel(
               vec(plus(tuple(b.velocityAtPoint(at)), rotate(rotation, exitVector(t)))),

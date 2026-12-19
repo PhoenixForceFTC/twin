@@ -10,6 +10,7 @@ import {
   type Vector,
   type FieldDefinition,
 } from '@twin/core'
+import { observeField } from './fieldScoring.ts'
 import { biobuzz } from './courses.ts'
 
 // FIRST FTC 2026–27, Game Details TU14 §§10.4–10.5, Table 10-2.
@@ -58,10 +59,12 @@ export function competition(env: Environment, c: RobotConfig, timed: boolean): R
   } = env
   const startedAtWall = !footprint({ pose }, c).left
   const ruleset = field.ruleset
+  const entities = placed(env, c)
+  const hinge = field.rockers?.find((r) => r.id === `hive-${alliance}`)
+  if (!hinge) throw Error('Missing HIVE')
+  let observe: ReturnType<typeof observeField> | undefined
   const pieces = new Map(
-    placed(env, c)
-      .filter((e) => !e.fixed && e.piece)
-      .map((e) => [e.id, e.size[0] / 2]),
+    entities.filter((e) => !e.fixed && e.piece).map((e) => [e.id, e.size[0] / 2]),
   )
   const zone = (suffix: string) => {
     const z = field.zones.find((zone) => zone.id === [alliance, suffix].join('-'))
@@ -83,10 +86,13 @@ export function competition(env: Environment, c: RobotConfig, timed: boolean): R
     ) => {
       events.push({ tick, action, target, status, points: value, piece, alliance, ruleset })
     }
+    if (!prev || !observe) observe = observeField(hinge, entities, alliance)
+    const fieldState = observe(s, emit, timed, teleopStart, teleopEnd)
     const inventory = s.physics?.inventory
     for (const e of inventory?.changes ?? []) emit(e.action, 'transport', 'observation', 0, e.id)
     const candidates: string[] = []
     let resting =
+      !fieldState.moving &&
       Math.hypot(s.velocity.x, s.velocity.y) < 0.01 &&
       Math.abs(s.velocity.turn) < 0.01 &&
       !s.physics?.joints.some((j) => Math.abs(j.velocity) > 0.02)
@@ -133,11 +139,14 @@ export function competition(env: Environment, c: RobotConfig, timed: boolean): R
       if (moved && robot.overlaps(loading))
         emit(tick === autoEnd ? 'AUTO PARK' : 'TELEOP PARK', loading.id, 'supported', points.park)
     }
-    const unresolved = period === 'Complete' && (still < 30 || !!inventory?.held.length)
+    const unsettled = period === 'Complete' && (still < 30 || !!inventory?.held.length)
+    let unresolved = unsettled || fieldState.review
     if (period === 'Complete') {
-      if (still >= 30)
+      if (still >= 30) {
+        unresolved = fieldState.finish() || unresolved
         for (const id of candidates) emit('GARDEN', garden.id, 'supported', points.garden, id)
-      if (unresolved) emit('Review held pieces or motion', garden.id, 'unresolved')
+      }
+      if (unsettled) emit('Review held pieces or motion', garden.id, 'unresolved')
     }
     const total = (prev?.total ?? 0) + events.reduce((n, e) => n + e.points, 0)
     return {

@@ -27,6 +27,10 @@ it('only accepts bounded, data-only field documents and local visual assets', ()
   expect(() => parseField(' '.repeat(fieldLimit + 1))).toThrow()
   for (const change of [
     { version: 2 },
+    { rockers: [{ ...biobuzz.rockers?.[0], mass: -1 }] },
+    { rockers: [{ ...biobuzz.rockers?.[0], initial: Math.PI }] },
+    { rockers: [{ ...biobuzz.rockers?.[0], id: 'chassis' }] },
+    { rockers: [{ ...biobuzz.rockers?.[0], parts: [] }] },
     { side: 0 },
     { frame: 'inches' },
     { script: 'alert()' },
@@ -48,18 +52,21 @@ it('checks the CAD frame, nominal dimensions, captured pieces and alliance start
   expect(f.side).toBeCloseTo(2 * (1.7595596 + 0.03556), 5)
   expect(f.wallHeight).toBeCloseTo(0.28724766 + 0.008509, 6)
   const entity = (id: string) => f.entities.find((e) => e.id === id)
-  expect(entity('flower-red-side-ring-1')?.position).toEqual([1.728216 + 0.0482, 0.5941695, 0.006])
-  expect(entity('flower-red-side')?.position).toEqual([1.728216 + 0.048, 0.5941695, 0.0525])
-  expect(entity('flower-blue-end-rod-4')?.position[2]).toBeCloseTo(0.32)
-  expect(entity('flower-blue-end')?.position.slice(0, 2)).toEqual([-0.5941695, 1.728216 + 0.048])
+  expect(entity('flower-red-side-ring-1')?.position).toEqual([
+    1.728216 + 0.0481915,
+    0.5941695,
+    0.00508,
+  ])
+  expect(entity('flower-red-side-middle-1')?.position[2]).toBeCloseTo(0.1016 + 0.03429 / 2, 6)
+  expect(entity('flower-blue-end-rod-4')?.size[0]).toBeCloseTo(0.02667, 6)
+  expect(entity('flower-blue-end-top-1')?.position[2]).toBeCloseTo(0.5461 - 0.02921 / 2, 6)
   expect(entity('foot-blue')?.size[1]).toBeCloseTo(0.98933)
-  expect(entity('hive-red-high')?.position[0]).toBeCloseTo(0.32385)
-  expect(entity('hive-blue-high')?.position[1]).toBeLessThan(0)
-  expect(entity('pivot')?.position[2]).toBeCloseTo(1.11633 - 0.065)
+  expect(f.rockers?.[0]?.pivot[0]).toBeCloseTo(0.32385)
+  expect(f.rockers?.[1]?.initial).toBeCloseTo(-Math.PI / 6)
+  expect(entity('nectar-blue-1')?.position[1]).toBeLessThan(0)
+  expect(entity('pivot')?.position[2]).toBeCloseTo(1.0528224, 6)
   expect(f.zones).toHaveLength(4)
-  expect(
-    f.entities.filter((e) => e.role === 'retained' && e.reserveFor === undefined),
-  ).toHaveLength(6)
+  expect(f.entities.filter((e) => e.role === 'loaded' && !e.fixed)).toHaveLength(6)
   expect(f.entities.filter((e) => e.id.startsWith('pollen-') && e.role === 'loose')).toHaveLength(
     16,
   )
@@ -88,7 +95,9 @@ it('preserves an independent robot and validates scenario edits, IDs and version
   env.scenario.obstacles = true
   expect(parseScenario(JSON.stringify(env), starter)).toEqual(env)
   expect(placed(env, starter).find((e) => e.id === 'garden-red-1')?.position).toEqual([
-    0, 1, 0.03556,
+    0,
+    1,
+    (2.8 * 0.0254) / 2,
   ])
   expect(placed(env, starter).some((e) => e.role === 'optional')).toBe(true)
   const p = defaults(starter)
@@ -130,8 +139,8 @@ it('solves both sides against the A-frame, restores tick zero and round-trips th
     const env = setup(biobuzz, starter, start)
     sim.configure(starter, backend(env, p))
     const initial = sim.state
-    // 29 fixed and robot colliders, four 11-part FLOWER cages and 16 caged POLLEN.
-    expect(initial.physics?.colliders).toBe(89)
+    // 15 static/robot + 34 pieces + four 47-part cages + two 23-part hinges.
+    expect(initial.physics?.colliders).toBe(283)
     const capture = new Capture(
       { ...definition('demo'), physics: p },
       sim.engine,
@@ -195,7 +204,7 @@ it('measures FLOWER clearance and restores a displaced loose piece', () => {
     }
   }
   drive()
-  expect(sim.state.pose.x).toBeCloseTo(1.728216 - 0.0602 - 0.225, 3)
+  expect(sim.state.pose.x).toBeCloseTo(1.728216 - 0.06095 - 0.225, 3)
   env.scenario.pieces = 'loose'
   env.scenario.pose = { x: 0, y: 0.76, heading: 0 }
   env.scenario.moves = [{ id: 'garden-red-1', x: 0, y: 1.2 }]
@@ -245,8 +254,8 @@ it('keeps POLLEN caged in each FLOWER at rest', () => {
   for (const b of all) {
     const id = b.id.replace(/^pollen-/, 'flower-').replace(/-\d$/, '-ring-1')
     const ring = biobuzz.entities.find((e) => e.id === id)?.position ?? [0, 0, 0]
-    // Ring segment 1 sits 0.0482 m along +X from the FLOWER center.
-    expect(Math.hypot(b.position[0] - ring[0] + 0.0482, b.position[1] - ring[1])).toBeLessThan(
+    // Ring segment 1 sits 0.0481915 m along +X from the FLOWER center.
+    expect(Math.hypot(b.position[0] - ring[0] + 0.0481915, b.position[1] - ring[1])).toBeLessThan(
       0.002,
     )
     expect(b.asleep).toBe(true)
@@ -257,68 +266,91 @@ it.each([
   { speed: 3, legacy: true },
   { speed: 2, legacy: false },
   { speed: 3, legacy: false },
-])('pulls POLLEN through the bottom window with a low descorer arm %o', ({ speed, legacy }) => {
-  // Pivot-centred arm body with a zero-density bar at its tip, 0.18 m from the pivot.
-  const p = defaults(starter)
-  const pivot: Vector = [0, 0.19, 0.2]
-  const arm: Link = {
-    ...mechanism('arm', 'descorer'),
-    axis: [1, 0, 0],
-    anchor: pivot,
-    childAnchor: [0, 0, 0],
-    size: [0.3, 0.03, 0.03],
-    mass: 0.2,
-    min: 0,
-    max: 2,
-    initial: 0,
-    target: 0,
-    speed,
-  }
-  p.links = [arm]
-  p.colliders = [
-    ...p.colliders,
-    {
-      ...footprint(starter),
-      id: 'bar',
-      parent: 'descorer',
-      position: [0, 0.123, 0.0295 - pivot[2]],
-      size: [0.31, 0.016, 0.016],
-    },
-  ]
-  const env = make()
-  if (legacy) for (const e of env.field.entities) if (e.piece) e.mass = 0.04
-  const front = starter.length / 2
-  env.scenario.pose = { x: flower[0] - 0.0642 - front - 0.25, y: flower[1], heading: -Math.PI / 2 }
-  const sim = new Simulation(starter, backend(env, p))
-  // Stop with the bar about 5 cm into the window, then lift.
-  const approach = Math.round(((0.25 - 0.03) / (0.1 * starter.maxLinear)) * HZ)
-  let pulled = false
-  for (let i = 0; i < approach + 3 * HZ; i++) {
-    sim.setInput({ ...ZERO, forward: i < approach ? 0.1 : 0 })
-    sim.setActuator('descorer', i < approach + 0.3 * HZ ? 0 : 1)
-    sim.step()
-    if (
-      i < approach + HZ &&
-      outside(sim).some((b) => b.position[0] < flower[0] && b.position[2] < 0.06)
-    )
-      pulled = true
-  }
-  if (!legacy && speed === 3) {
-    // At the listed mass subsequent balls can scatter along the perimeter.
-    expect(pulled).toBe(true)
-    expect(outside(sim).some((b) => b.position[1] < flower[1] - 0.2)).toBe(true)
-    expect(
-      outside(sim).every((b) => b.position[2] < 0.06 && b.position[0] <= biobuzz.side / 2 - 0.035),
-    ).toBe(true)
+])(
+  'checks the former lift against the middle ring and extracts through the window %o',
+  ({ speed, legacy }) => {
+    // Pivot-centred arm body with a zero-density bar at its tip, 0.18 m from the pivot.
+    const p = defaults(starter)
+    const pivot: Vector = [0, 0.19, 0.2]
+    const arm: Link = {
+      ...mechanism('arm', 'descorer'),
+      axis: [1, 0, 0],
+      anchor: pivot,
+      childAnchor: [0, 0, 0],
+      size: [0.3, 0.03, 0.03],
+      mass: 0.2,
+      min: 0,
+      max: 2,
+      initial: 0,
+      target: 0,
+      speed,
+    }
+    p.links = [arm]
+    p.colliders = [
+      ...p.colliders,
+      {
+        ...footprint(starter),
+        id: 'bar',
+        parent: 'descorer',
+        position: [0, 0.123, 0.0295 - pivot[2]],
+        size: [0.31, 0.016, 0.016],
+      },
+    ]
+    const env = make()
+    if (legacy) for (const e of env.field.entities) if (e.piece) e.mass = 0.04
+    const front = starter.length / 2
+    env.scenario.pose = {
+      x: flower[0] - 0.0642 - front - 0.25,
+      y: flower[1],
+      heading: -Math.PI / 2,
+    }
+    const sim = new Simulation(starter, backend(env, p))
+    // Stop with the bar about 5 cm into the window, then lift.
+    const approach = Math.round(((0.25 - 0.03) / (0.1 * starter.maxLinear)) * HZ)
+    let blocked = false
+    for (let i = 0; i < approach + 3 * HZ; i++) {
+      sim.setInput({ ...ZERO, forward: i < approach ? 0.1 : 0 })
+      sim.setActuator('descorer', i < approach + 0.3 * HZ ? 0 : 1)
+      const frame = sim.step()
+      if (
+        frame.physics?.collisions.some(
+          ({ a, b, started }) =>
+            started &&
+            [a, b].includes('bar') &&
+            [a, b].some((id) => id.startsWith('flower-red-side-middle')),
+        )
+      )
+        blocked = true
+    }
+    expect(blocked).toBe(true)
+    expect(outside(sim)).toHaveLength(0)
     sim.dispose()
-    return
-  }
-  // Lifting drags balls out of the window toward the robot. The count depends on geometry.
-  expect(outside(sim).length).toBeGreaterThanOrEqual(1)
-  for (const b of outside(sim)) {
-    // Below the lower ring: on the floor or resting against the base ring.
-    expect(b.position[2]).toBeLessThan(0.06)
-    expect(b.position[0]).toBeLessThan(flower[0])
-  }
-  sim.dispose()
-})
+    // Sweep a smaller finger tangentially below the middle ring. No capture gate.
+    const bar = p.colliders.find((v) => v.id === 'bar')
+    if (!bar) throw Error()
+    bar.size = [0.035, 0.012, 0.012]
+    bar.position = [0, 0.122, 0.042 - pivot[2]]
+    env.scenario.pose = { x: flower[0] - 0.3, y: flower[1] + 0.3, heading: -Math.PI / 2 }
+    const sweep = new Simulation(starter, backend(env, p))
+    const travel = Math.round((0.55 / ((speed / 10) * starter.maxLinear)) * HZ)
+    let pulled = false
+    for (let i = 0; i < travel + 3 * HZ; i++) {
+      sweep.setInput({ ...ZERO, left: i < travel ? -speed / 10 : 0 })
+      sweep.setActuator('descorer', 0)
+      sweep.step()
+      if (
+        i < travel + HZ &&
+        outside(sweep).some((b) => b.position[0] < flower[0] && b.position[2] < 0.06)
+      )
+        pulled = true
+    }
+    expect(pulled).toBe(true)
+    expect(outside(sweep).some((b) => b.position[1] < flower[1] - 0.2)).toBe(true)
+    expect(
+      outside(sweep).every(
+        (b) => b.position[2] < 0.06 && b.position[0] <= biobuzz.side / 2 - 0.035,
+      ),
+    ).toBe(true)
+    sweep.dispose()
+  },
+)

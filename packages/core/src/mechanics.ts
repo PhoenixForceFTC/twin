@@ -173,14 +173,18 @@ export function checkMechanics(p: PhysicsSpec, claim: (id: string) => void) {
         j.size.every((x) => x >= 0.01),
       'Check anchors, nonzero axis and link size (0.01–1 m)',
     )
-    const bound = j.kind === 'prismatic' ? 1 : Math.PI
+    const bound = j.kind === 'prismatic' ? 1 : p.rollers?.turret === j.id ? 2 * Math.PI : Math.PI
     requireValid(
       within(j.min, -bound, bound) &&
         within(j.max, -bound, bound) &&
         j.min < j.max &&
         within(j.initial, j.min, j.max) &&
         within(j.target, j.drive === 'servo' ? 0 : -1, 1) &&
-        within(j.speed, 0.001, j.kind === 'prismatic' ? 3 : 40) &&
+        within(
+          j.speed,
+          0.001,
+          j.kind === 'prismatic' ? 3 : p.rollers?.intake === j.id ? 250 : 40,
+        ) &&
         within(j.effort, 0.001, 200) &&
         within(j.mass, 0.05, 10),
       'Check joint limits, initial position, target, speed, effort and link mass',

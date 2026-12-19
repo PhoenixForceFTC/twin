@@ -1,6 +1,6 @@
 # Phase 05A · Competition environments
 
-This report records Phase 05A. For the current BIOBUZZ 1.2.0 package, TU14 scoring, revised ball masses and optional tray staging, see [Phase 05B](COMPETITION.md). Legacy fields still open in free simulation.
+This report records Phase 05A. For current BIOBUZZ 1.3.0 geometry, see [F1 — MATTER](fidelity/MATTER.md) and the [TU14 practice evaluator](COMPETITION.md). Legacy fields still open in free simulation.
 
 TWIN is an independent 10100 Labs project. The **BIOBUZZ 1.1.0** package supports single-robot driving and geometric clearance trials. Use the official game materials for competition decisions. No licensed artwork, CAD meshes, field manual pages or team robot assets ship with the package.
 
@@ -61,7 +61,7 @@ node examples/field.ts
 
 **Open field or scenario** reads one UTF-8 JSON document. A field can be up to 256 KiB. A scenario can be up to 512 KiB and embeds the complete field plus scenario data. No archives, scripts, path lookup, remote fetches, CAD assets or executable rules are supported. Treat source and license text as author claims.
 
-- [Core schema](../packages/core/src/field.ts) v1 accepts square fields from 2 to 3.6576 m, walls 0.15 to 0.5 m high, 2–12 tiles per side, 1–16 starts, up to 24 zones, 128 entities, 16 fixed labels and 256 visual primitives. Use unique identifiers, explicit surface data and a three-part revision. Unknown properties fail validation.
+- [Core schema](../packages/core/src/field.ts) v1 accepts square fields from 2 to 3.6576 m, walls 0.15 to 0.5 m high, 2–12 tiles per side, 1–16 starts, up to 24 zones, 320 entities, 16 labels, 256 visual primitives and up to four passive hinges with 32 panels each. The 256 KiB serialized field cap still applies. Use unique identifiers, explicit surface data and a three-part revision. Unknown properties fail validation.
 - Static visuals use box, cylinder or tube references with size, position, intrinsic XYZ rotation and RGB hex color. Tube size is outer diameter, inner diameter and thickness. Structure colliders are separate. Optional props can be fixed or free. Loose spheres can be repositioned. Role `right` places a ball tangent to the right edge at the specified local Y. Retained pieces are display-only. A reserve allocation is hidden when that alliance uses its preloads.
 - Scenario v1 stores a field ID and revision, scenario ID, alliance, absolute pose, piece mode, per-piece XY overrides, optional obstacle flag and floor friction. Save and Load check robot compatibility. A headless Rapier candidate rejects initial solid penetrations deeper than 10 micrometres. Sensors, internal robot pairs and intersecting fixed components are excluded. Invalid candidates are freed without advancing or replacing the paused world.
 - The robot, embedded CAD, Java programs and credentials stay outside the scenario. Use the same robot definition and solver version to reproduce a trial. A Run recording additionally stores historical samples. Reviewing a Run never executes a field script or restores a running solver.

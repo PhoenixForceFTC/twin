@@ -1,5 +1,6 @@
 import {
   FIELD,
+  matter,
   WALL_HEIGHT,
   prop,
   defaults,
@@ -13,12 +14,13 @@ import {
   type Prop,
 } from '@twin/core'
 
+import { flowers, hive, season, toWorld } from './biobuzz.ts'
 const common = {
   version: 1,
   revision: '1.0.0',
   frame: 'center-xRed-yForward-zUp-m-rad',
   tiles: 6,
-  friction: 0.6,
+  friction: matter.tileFriction.value,
   license: 'MIT · original TWIN primitives',
   side: FIELD,
   wallHeight: WALL_HEIGHT,
@@ -62,12 +64,15 @@ export const practiceFields = [
 
 // FIRST 2026–27. See docs/ENVIRONMENTS.md for drawing references and approximations.
 // CAD (X,Y,Z) -> TWIN (-X,Z,Y). Audience faces toward -Y.
-const inch = 0.0254
-const half = 1.79512
+const half = season.half.value
+const h = season.hive,
+  f = season.flower,
+  pollenRadius = season.POLLEN.diameter.value / 2
 const yellow = '#ffd332',
   steel = '#c3c9ce',
   dark = '#242731'
 function competition(): FieldDefinition {
+  const rockers = [hive(1, red), hive(-1, blue)]
   const entities: Entity[] = [],
     visuals: Decoration[] = [],
     zones: FieldDefinition['zones'] = [],
@@ -104,12 +109,12 @@ function competition(): FieldDefinition {
     color = yellow,
     reserveFor?: Alliance | null,
   ) {
-    const d = (color === yellow ? 2.8 : 3.6) * inch
+    const spec = color === yellow ? season.POLLEN : season.NECTAR
+    const d = spec.diameter.value
     entities.push({
       ...prop(id, 'sphere', 0, 0, role === 'retained'),
       ...(reserveFor === undefined ? {} : { reserveFor }),
-      // AndyMark am-5851 / am-5852 listed weights in lb, converted to kg.
-      mass: (color === yellow ? 0.055 : 0.091) * 0.45359237,
+      mass: spec.mass.value,
       piece: {
         kind: color === yellow ? 'POLLEN' : 'NECTAR',
         alliance: color === yellow ? null : color === red ? 'red' : 'blue',
@@ -120,21 +125,30 @@ function competition(): FieldDefinition {
       role,
     })
   }
-  for (let i = 0; i < 4; i++) ball(`preload-${i + 1}`, [0, (i - 1.5) * 0.073406, 0], 'right')
-  const pivot = 43.95 * inch
-  const bar: Vector = [0.66, 0.05, 0.135]
-  solid('pivot', bar, [0, 0, pivot - 0.065])
-  draw(bar, [0, 0, pivot - 0.065], yellow)
+  for (let i = 0; i < 4; i++)
+    ball(`preload-${i + 1}`, [0, (i - 1.5) * season.pitch.value, 0], 'right')
+  const bar: Vector = [h.crossbarLength.value, h.tubeSide.value, h.tubeSide.value]
+  solid('pivot', bar, [0, 0, h.crossbarZ.value])
+  draw(bar, [0, 0, h.crossbarZ.value], yellow)
   for (const sign of [1, -1]) {
     const alliance = sign === 1 ? 'red' : 'blue',
       color = sign === 1 ? red : blue
+    const shield: Vector = [
+      h.framePanelWidth.value,
+      h.framePanelThickness.value,
+      h.framePanelHeight.value,
+    ]
+    const center: Vector = [0, sign * h.framePanelY.value, h.framePanelZ.value]
+    const pitch: Vector = [sign * h.framePanelTilt.value, 0, 0]
+    solid(`frame-panel-${sign}`, shield, center, pitch)
+    draw(shield, center, yellow, pitch)
     // Tray and unassigned preloads remain outside the play surface.
     draw([0.195, 0.3, 0.018], [sign * 1.91, 0, -0.016], color)
     draw([0.085, 0.59, 0.006], [sign * 1.85547, -sign * 0.919734, -0.018], dark)
     for (let i = 0; i < 8; i++)
       ball(
         `reserve-${alliance}-${i + 1}`,
-        [sign * 1.85547, -sign * (0.670814 + i * 0.07112), 0.020852],
+        [sign * 1.85547, -sign * (0.670814 + i * season.POLLEN.diameter.value), 0.020852],
         'retained',
         yellow,
         i < 4 ? alliance : null,
@@ -160,176 +174,157 @@ function competition(): FieldDefinition {
         heading,
         wall: true,
       })
-    const width = 23 * inch
     zones.push(
       {
         id: `${alliance}-garden`,
         alliance,
-        x: sign * (half - width / 2),
-        y: sign * (half - inch),
-        width,
-        length: 2 * inch,
+        x: sign * season.gardenCenterX.value,
+        y: sign * season.gardenCenterY.value,
+        width: season.gardenWidth.value,
+        length: season.gardenDepth.value,
       },
       {
         id: `${alliance}-loading`,
         alliance,
-        x: sign * (half - 5.5 * inch),
-        y: -sign * 0.895425,
-        width: 11 * inch,
-        length: width,
+        x: sign * (half - season.loadingWidth.value / 2),
+        y: -sign * season.loadingOffset.value,
+        width: season.loadingWidth.value,
+        length: season.loadingLength.value,
       },
     )
     for (let i = 0; i < 4; i++)
       ball(
         `garden-${alliance}-${i + 1}`,
-        [sign * (1.7595596 - i * 0.073406), sign * 1.7595596, 0.03556],
+        [
+          sign * (season.gardenX.value - i * season.pitch.value),
+          sign * season.gardenX.value,
+          pollenRadius,
+        ],
         'loose',
       )
-    // Assembly origins for am-5851 in each FLOWER.
-    for (const side of [true, false]) {
-      const x = sign * (side ? 1.728216 : 0.5941695),
-        y = sign * (side ? 0.5941695 : -1.728216)
-      const id = alliance + (side ? '-side' : '-end')
-      const h = 21.5 * inch
-      // Collision follows the drawn cage: four rods from the lower ring up, a backstop post and
-      // a six-segment base ring around the bottom POLLEN. The window below the lower ring is open.
-      const back: Vector = [x + (side ? sign * 0.048 : 0), y + (side ? 0 : -sign * 0.048), 0.0525]
-      solid(`flower-${id}`, [0.024, 0.024, 0.105], back, [0, 0, 0], 'cylinder')
-      for (let k = 0; k < 6; k++) {
-        const t = (k * Math.PI) / 3
-        solid(
-          `flower-${id}-ring-${k + 1}`,
-          [0.024, 0.05, 0.012],
-          [x + 0.0482 * Math.cos(t), y + 0.0482 * Math.sin(t), 0.006],
-          [0, 0, t],
-        )
-      }
-      let rod = 0
-      for (const a of [-1, 1])
-        for (const b of [-1, 1]) {
-          solid(
-            `flower-${id}-rod-${++rod}`,
-            [0.017, 0.017, 0.435],
-            [x + a * 0.043815, y + b * 0.043815, 0.32],
-            [0, 0, 0],
-            'cylinder',
-          )
-          draw(
-            [0.017, 0.017, 0.435],
-            [x + a * 0.043815, y + b * 0.043815, 0.32],
-            '#6eaf51',
-            [0, 0, 0],
-            'cylinder',
-          )
-        }
-      draw([0.024, 0.024, 0.105], back, steel, [0, 0, 0], 'cylinder')
-      for (const z of [0.006, 0.102, h - 0.008])
-        draw(
-          [0.123, z === 0.006 ? 0.071 : 0.1016, z === 0.006 ? 0.012 : 0.016],
-          [x, y, z],
-          z > 0.5 ? '#f8b43c' : dark,
-          [0, 0, 0],
-          'tube',
-        )
-      draw(
-        side ? [0.012, 0.1, 0.032] : [0.1, 0.012, 0.032],
-        [x + (side ? sign * 0.059 : 0), y + (side ? 0 : -sign * 0.059), h + 0.016],
-        '#ad66cd',
-      )
-      for (let i = 0; i < 4; i++)
-        ball(`pollen-${id}-${i + 1}`, [x, y, 0.03556 + i * 0.073406], 'loose')
-    }
     // Each A-frame has two sloped legs, with a clear drive lane between the frames.
-    const foot: Vector = [49.46 * inch - 2 * 0.57785, 38.95 * inch, 0.004]
-    const at: Vector = [sign * 0.57785, 0, 0.002]
+    const foot: Vector = [
+      h.frameWidth.value - 2 * h.footX.value,
+      h.frameDepth.value,
+      h.footThickness.value,
+    ]
+    const at: Vector = [sign * h.footX.value, 0, h.footThickness.value / 2]
     solid(`foot-${alliance}`, foot, at)
     draw(foot, at, steel)
     for (const end of [-1, 1]) {
-      const dx = sign * (0.32347 - 0.60325),
-        dy = -end * (0.419894 - 0.012852),
-        dz = 1.04355 - 0.024
-      const size: Vector = [0.035, 0.035, Math.hypot(dx, dy, dz)]
+      const dx = sign * (h.topX.value - h.boltX.value),
+        dy = -end * (h.boltY.value - h.topY.value),
+        dz = h.topZ.value - h.boltZ.value
+      const size: Vector = [h.legWidth.value, h.legWidth.value, Math.hypot(dx, dy, dz)]
       const position: Vector = [
-        (sign * (0.60325 + 0.32347)) / 2,
-        (end * (0.419894 + 0.012852)) / 2,
-        0.024 + dz / 2,
+        (sign * (h.boltX.value + h.topX.value)) / 2,
+        (end * (h.boltY.value + h.topY.value)) / 2,
+        h.boltZ.value + dz / 2,
       ]
       const rotation: Vector = [Math.atan2(-dy, dz), Math.asin(dx / size[2]), 0]
       solid(`leg-${alliance}-${end}`, size, position, rotation)
       draw(size, position, steel, rotation)
-      draw([0.048, 0.055, 0.045], [sign * 0.60325, end * 0.419894, 0.025], dark)
+      draw([0.048, 0.055, 0.045], [sign * h.boltX.value, end * h.boltY.value, 0.025], dark)
     }
-    // Local y goes along the floor of the tilted CELL. The near lip sets the height.
-    const tilt = (sign * Math.PI) / 6,
-      cos = Math.cos(tilt),
-      sin = Math.sin(tilt)
-    const depth = 12.04 * inch,
-      w = 20 * inch,
-      h = 14 * inch,
-      shoulder = 7.61 * inch
-    const x = (sign * 25.5 * inch) / 2
-    const beam: Vector = [0.044, 0.54, 0.04]
-    draw(beam, [x, 0, pivot], dark, [tilt, 0, 0])
-    for (const end of [-1, 1]) {
-      const raised = end === sign
-      const lip = (raised ? 53.5 : 30.6) * inch
-      const transform = (u: number, v: number, z: number): Vector => [
-        x + u,
-        end * ((42.91 * inch) / 2 - v) * cos - z * sin,
-        lip - end * v * sin + z * cos,
-      ]
-      const rotation: Vector = [tilt, 0, 0]
-      solid(
-        `hive-${alliance}${raised ? '-high' : '-low'}`,
-        [w, depth, h],
-        transform(0, depth / 2, h / 2),
-        rotation,
-      )
-      draw([w, depth, 0.012], transform(0, depth / 2, 0), color, rotation)
-      draw([w, 0.012, shoulder], transform(0, depth, shoulder / 2), dark, rotation)
-      for (const a of [-1, 1]) {
-        const roof: Vector = [Math.hypot(w / 2, h - shoulder), 0.015, 0.02]
-        const angle = a * Math.atan2(h - shoulder, w / 2)
-        draw(
-          [0.012, depth, shoulder],
-          transform((a * w) / 2, depth / 2, shoulder / 2),
-          steel,
-          rotation,
+  }
+  for (const r of rockers) {
+    const sign = Math.sign(r.initial)
+    const radius = season.NECTAR.diameter.value / 2
+    for (let i = 0; i < 3; i++) {
+      const at = toWorld(r, [
+        sign * (h.width.value / 2 - radius - i * h.nectarPitch.value),
+        sign * (h.back.value + radius),
+        h.floor.value + radius,
+      ])
+      ball(`nectar-${sign > 0 ? 'red' : 'blue'}-${i + 1}`, at, 'loaded', sign > 0 ? red : blue)
+    }
+  }
+  for (const { id, x, y, angle } of flowers()) {
+    const top = f.height.value,
+      middle = top - f.span.value,
+      outer = f.outer.value
+    const segments = 12,
+      step = (2 * Math.PI) / segments
+    function arc(
+      label: string,
+      inner: number,
+      base: number,
+      height: number,
+      count = segments,
+      initial = 0,
+    ) {
+      const mid = (inner + outer) / 2
+      for (let k = 0; k < count; k++) {
+        const t = initial + k * step
+        solid(
+          `${id}-${label}-${k + 1}`,
+          [outer - inner, 2 * outer * Math.tan(step / 2), height],
+          [x + mid * Math.cos(t), y + mid * Math.sin(t), base + height / 2],
+          [0, 0, t],
         )
-        for (const v of [0, depth]) {
-          draw([0.021, 0.021, shoulder], transform((a * w) / 2, v, shoulder / 2), color, rotation)
-          draw(roof, transform((a * w) / 4, v, (h + shoulder) / 2), color, [tilt, angle, 0])
-        }
-        draw([0.018, depth, 0.018], transform((a * w) / 2, depth / 2, shoulder), color, rotation)
       }
-      draw([0.018, depth, 0.018], transform(0, depth / 2, h), color, rotation)
     }
-    for (let i = 0; i < 3; i++)
-      ball(
-        `nectar-${alliance}-${i + 1}`,
-        sign === 1
-          ? [0.533188 - i * 0.091948, 0.238728, 1.27296]
-          : [-0.533612 + i * 0.091948, -0.23499, 1.279182],
-        'retained',
-        color,
+    const ring = (label: string, r: number, z: number, height: number, color: string) => {
+      arc(label, r, z, height)
+      draw([outer * 2, 2 * r, height], [x, y, z + height / 2], color, [0, 0, 0], 'tube')
+    }
+    ring('ring', f.bottom.value / 2, 0, f.base.value, dark)
+    ring('middle', f.middleRadius.value, middle, f.middleThickness.value, dark)
+    ring('top', f.top.value / 2, top - f.topThickness.value, f.topThickness.value, '#f8b43c')
+    arc('back', f.top.value / 2, top, f.backstop.value, 5, angle - 2 * step)
+    for (let i = -2; i <= 2; i++) {
+      const t = angle + i * step,
+        mid = (outer + f.top.value / 2) / 2
+      draw(
+        [outer - f.top.value / 2, 2 * outer * Math.tan(step / 2), f.backstop.value],
+        [x + mid * Math.cos(t), y + mid * Math.sin(t), top + f.backstop.value / 2],
+        '#ad66cd',
+        [0, 0, t],
       )
+    }
+    let rod = 0
+    for (const a of [-1, 1])
+      for (const b of [-1, 1]) {
+        const pos: Vector = [
+          x + a * f.pipeOffset.value,
+          y + b * f.pipeOffset.value,
+          (top + middle) / 2,
+        ]
+        const size: Vector = [f.pipeDiameter.value, f.pipeDiameter.value, f.span.value]
+        solid(`${id}-rod-${++rod}`, size, pos, [0, 0, 0], 'cylinder')
+        draw(size, pos, '#6eaf51', [0, 0, 0], 'cylinder')
+      }
+    for (const side of [-1, 1]) {
+      const t = angle + side * f.postAngle.value
+      const pos: Vector = [
+        x + f.postOffset.value * Math.cos(t),
+        y + f.postOffset.value * Math.sin(t),
+        middle / 2,
+      ]
+      const size: Vector = [f.postDiameter.value, f.postDiameter.value, middle]
+      solid(side === 1 ? id : `${id}-post`, size, pos, [0, 0, 0], 'cylinder')
+      draw(size, pos, steel, [0, 0, 0], 'cylinder')
+    }
+    for (let i = 0; i < 4; i++)
+      ball(`pollen-${id.slice(7)}-${i + 1}`, [x, y, pollenRadius + i * season.pitch.value], 'loose')
   }
   entities.push(obstacle(prop('practice-block', 'box', 0, 1.25, true)))
   return validateField({
     ...common,
     id: 'ftc-biobuzz',
     name: 'BIOBUZZ',
-    revision: '1.2.0',
+    revision: season.revision,
+    rockers,
     season: 'FTC 2026–27',
     ruleset: 'FTC-2027-TU14',
     source: 'FIRST · ARENA TU06 · Setup 1.0 · Reset 26-27.1 · STEP 26-27.2 · AndyMark am-5851/2',
     limitations:
-      'Unofficial. Fixed HIVES. FLOWERS are rod cages with loose POLLEN that can be pulled from the bottom window. Other retained balls are visual. Wall presets place four loose preloads beside the starter. Custom poses are for practice.',
+      'Unofficial. Pivoting HIVES with estimated ballast and damping. FLOWERS are rod cages with loose POLLEN that can be pulled from the bottom window. Other retained balls are visual. Wall presets place four loose preloads beside the starter. Custom poses are for practice.',
     side: half * 2,
-    wallHeight: 0.295757,
+    wallHeight: season.wall.value,
     landmarks: [
-      'hive-blue-high',
-      'hive-red-high',
+      'hive-blue',
+      'hive-red',
       'foot-red',
       'foot-blue',
       'flower-red-side',

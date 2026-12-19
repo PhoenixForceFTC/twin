@@ -122,6 +122,8 @@ function Robot() {
   const review = useStudio((s) => s.review)
   const doc = review?.definition ?? original.doc
   const model = doc.asset?.id === original.model?.asset.id ? original.model : null
+  const hidden = useStudio((s) => !build && !s.clean && s.hideRobot)
+  const mounts = useStudio((s) => !build && !s.clean && s.mounts)
   const hide = useBuild((s) => build && s.stage === 'Physics' && !s.visuals)
   const part = useStudio((s) => (s.clean || build ? null : s.selected))
   const active = useStudio((s) => s.size)
@@ -189,44 +191,65 @@ function Robot() {
   const { width, length, height } = size
   return (
     <group visible={!hide} ref={ref} onClick={model ? undefined : pick('robot')}>
-      <Shadow width={width * 1.5} length={length * 1.5} opacity={0.93} y={0.002} />
-      {build && <Bench doc={doc} />}
-      {model ? (
-        <Imported model={model} doc={doc} build={build} />
-      ) : (
-        <mesh geometry={frame} onClick={pick(part === 'robot' ? 'chassis' : 'robot')}>
-          <meshStandardMaterial vertexColors roughness={0.5} metalness={0.2} />
-        </mesh>
-      )}
-      {wheelIds.map((id, i) => {
-        if (model && (!doc.fallback || Object.values(doc.edits).some((e) => e.role === id)))
-          return null
-        const [x, y, z] = pivot(doc, id)
-        const p = model ? { x, y } : offset(id, size)
-        return (
-          <group key={id} position={[p.x, 0, -p.y]}>
-            <mesh
-              position-y={model ? z : size.radius}
-              scale={[1, size.radius / RADIUS, size.radius / RADIUS]}
-              ref={(m) => {
-                wheels.current[i] = m
-              }}
-              geometry={pair[i === 0 || i === 3 ? 0 : 1]}
-              onClick={pick(id)}
-            >
-              <meshStandardMaterial vertexColors metalness={0.23} roughness={0.55} />
+      {mounts && (
+        <group rotation-x={-Math.PI / 2}>
+          {wheelIds.map((id) => {
+            const [x, y, z] = pivot(doc, id)
+            return (
+              <mesh key={id} position={[x, y, z - size.radius]} renderOrder={9}>
+                <sphereGeometry args={[0.008]} />
+                <meshBasicMaterial depthTest={false} color="#54e3ff" />
+              </mesh>
+            )
+          })}
+          {doc.attachments.map((a) => (
+            <mesh key={a.id} position={a.position} renderOrder={9}>
+              <sphereGeometry args={[0.006]} />
+              <meshBasicMaterial depthTest={false} color="#ffd671" />
             </mesh>
-            {(part === id || part === 'drive') && (
-              <Frame
-                width={0.084}
-                length={2 * size.radius + 0.03}
-                y={size.radius * 2 + 0.01}
-                thin
-              />
-            )}
-          </group>
-        )
-      })}
+          ))}
+        </group>
+      )}
+      <group visible={!hidden}>
+        <Shadow width={width * 1.5} length={length * 1.5} opacity={0.93} y={0.002} />
+        {build && <Bench doc={doc} />}
+        {model ? (
+          <Imported model={model} doc={doc} build={build} />
+        ) : (
+          <mesh geometry={frame} onClick={pick(part === 'robot' ? 'chassis' : 'robot')}>
+            <meshStandardMaterial vertexColors roughness={0.5} metalness={0.2} />
+          </mesh>
+        )}
+        {wheelIds.map((id, i) => {
+          if (model && (!doc.fallback || Object.values(doc.edits).some((e) => e.role === id)))
+            return null
+          const [x, y, z] = pivot(doc, id)
+          const p = model ? { x, y } : offset(id, size)
+          return (
+            <group key={id} position={[p.x, 0, -p.y]}>
+              <mesh
+                position-y={model ? z : size.radius}
+                scale={[1, size.radius / RADIUS, size.radius / RADIUS]}
+                ref={(m) => {
+                  wheels.current[i] = m
+                }}
+                geometry={pair[i === 0 || i === 3 ? 0 : 1]}
+                onClick={pick(id)}
+              >
+                <meshStandardMaterial vertexColors metalness={0.23} roughness={0.55} />
+              </mesh>
+              {(part === id || part === 'drive') && (
+                <Frame
+                  width={0.084}
+                  length={2 * size.radius + 0.03}
+                  y={size.radius * 2 + 0.01}
+                  thin
+                />
+              )}
+            </group>
+          )
+        })}
+      </group>
       {part && diagnostics && <RobotLayers />}
       {part === 'robot' && <Frame width={width + 0.09} length={length + 0.09} y={0.012} />}
       {part === 'chassis' && (

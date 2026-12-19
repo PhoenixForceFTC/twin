@@ -2,7 +2,7 @@ import type { RobotConfig } from './config.ts'
 // SI units. Body commands are positive forward, left, counterclockwise.
 export type Dimensions = Readonly<{ width: number; length: number; height: number }>
 export const DEFAULT_SIZE: Dimensions = { width: 0.45, length: 0.45, height: 0.145 }
-export const LIMITS = { width: [0.25, 0.6], length: [0.25, 0.6], height: [0.11, 0.35] } as const
+export const LIMITS = { width: [0.25, 0.6], length: [0.25, 0.6], height: [0.11, 0.357] } as const
 export const RADIUS = 0.05
 export const TRACK_INSET = 0.032
 export const AXLE_INSET = 0.065

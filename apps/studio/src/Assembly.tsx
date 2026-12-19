@@ -68,6 +68,7 @@ export function Imported({
 }) {
   const selected = useBuild((s) => s.selected)
   const part = useStudio((s) => (s.clean ? null : s.selected))
+  const preview = useBuild((s) => s.stage === 'Physics')
   const assembly = useMemo(() => assemble(model, doc), [doc, model])
   const outline = useMemo(() => {
     const box = new Box3()
@@ -80,9 +81,12 @@ export function Imported({
   }, [assembly, build, selected, part])
   useEffect(() => () => outline?.dispose(), [outline])
   useFrame(() => {
-    if (build) return
+    if (build) {
+      assembly.animate([], undefined, preview)
+      return
+    }
     const sample = presentation()
-    assembly.animate(sample.angles, sample.joints)
+    assembly.animate(sample.angles, sample.joints, true, sample.rollers)
   })
   function pick(e: ThreeEvent<MouseEvent>) {
     e.stopPropagation()

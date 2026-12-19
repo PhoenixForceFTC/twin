@@ -65,7 +65,7 @@ export function PracticePanel() {
                     ? 'Waiting for rest'
                     : 'LEAVE · PARK · GARDEN'}
             </span>
-            <span>HIVE, FLOWER, fouls excluded</span>
+            <span>HIVE · FLOWER · Foul scoring excluded</span>
           </>
         ) : (
           <span>Rules unavailable</span>
@@ -73,7 +73,16 @@ export function PracticePanel() {
       </div>
       <div>
         <h3>Transport {inv && t && ` · ${inv.held.length} / ${t.capacity}`}</h3>
-        {t ? (
+        {physical?.rollers ? (
+          <>
+            <span>
+              {inv?.held.length} / {physical.rollers.capacity} held · {inv?.launched} launched ·{' '}
+              {inv?.placed} ejected
+            </span>
+            <span>{inv?.held.map((h) => `${h.id} · ${h.phase}`).join(', ') || 'Empty'}</span>
+            <span>Use Physics for roller controls</span>
+          </>
+        ) : t ? (
           <>
             <span>
               {inv?.collected ?? 0} collected · {inv?.launched ?? 0} launched · {inv?.placed ?? 0}{' '}

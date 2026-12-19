@@ -88,6 +88,8 @@ export const layers = {
   bounds: 'Bounding box',
   scale: 'Field scale',
   landmarks: 'Starts, zones and IDs',
+  hideRobot: 'Hide robot meshes',
+  mounts: 'Wheel contacts and mounts',
   wire: 'Collider wireframes',
   boundaries: 'Rigid-body bounds',
   center: 'Center of mass',
@@ -146,6 +148,8 @@ interface Workspace {
   limits: boolean
   rays: boolean
   boundaries: boolean
+  hideRobot: boolean
+  mounts: boolean
   wire: boolean
   center: boolean
   contacts: boolean
@@ -225,6 +229,8 @@ export const useStudio = create<Workspace>(() => ({
   stepMs: 0,
   recent: [],
   boundaries: false,
+  hideRobot: false,
+  mounts: false,
   wire: false,
   center: false,
   contacts: false,
@@ -418,6 +424,11 @@ function sync() {
     publish()
   }
 }
+function releaseRollers() {
+  const rollers = useStudio.getState().physical?.rollers
+  if (!rollers || !sim.state.physics?.rollers) return
+  for (const id of [rollers.intake, 'transfer', 'speed', 'slide', 'gate']) sim.setActuator(id, 0)
+}
 function neutral() {
   held.clear()
   armed = false
@@ -449,6 +460,7 @@ export function playback(action: 'play' | 'pause' | 'step' | 'reset') {
   if (action === 'reset') {
     resetRun()
   } else if (action === 'pause') {
+    releaseRollers()
     sim.pause()
     neutral()
   } else {
@@ -552,6 +564,7 @@ function input() {
   update({ keys: [...held] })
 }
 function disconnect() {
+  if (!useStudio.getState().review) releaseRollers()
   pad = null
   if (scenario) {
     armed = false
@@ -695,6 +708,7 @@ export function connect() {
       return
     }
     pad = null
+    releaseRollers()
     if (sim.running) playback('pause')
     else {
       neutral()
@@ -872,5 +886,5 @@ export function presentation() {
   const { review, snapshot } = useStudio.getState()
   if (!review) return sim.sample()
   const { pose, angles, physics } = snapshot
-  return { pose, angles, joints: physics?.joints }
+  return { pose, angles, joints: physics?.joints, rollers: physics?.rollers }
 }

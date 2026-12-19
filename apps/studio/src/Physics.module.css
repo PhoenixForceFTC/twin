@@ -203,3 +203,14 @@ button.record.record[aria-pressed="true"] {
     padding: 5px;
   }
 }
+.panel details {
+  max-width: 300px;
+}
+.panel details span {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.panel summary {
+  cursor: pointer;
+}

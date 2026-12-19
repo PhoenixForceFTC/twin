@@ -32,7 +32,9 @@ export function connect(world: R.World, j: Link, parent: R.RigidBody, child: R.R
   const motor =
     j.kind === 'fixed' ? null : (joint as R.RevoluteImpulseJoint | R.PrismaticImpulseJoint)
   if (motor) {
-    if (!j.continuous) motor.setLimits(j.min, j.max)
+    // Rapier hinge stops wrap at ±π. Wider servos use the unwrapped
+    // position feedback below, with bounded targets on the chosen winding.
+    if (!j.continuous && j.min >= -Math.PI && j.max <= Math.PI) motor.setLimits(j.min, j.max)
     motor.configureMotorModel(R.MotorModel.ForceBased)
     motor.setMotorMaxForce(j.effort)
   }

@@ -52,6 +52,18 @@ Implemented [piece handling and single-robot practice](docs/COMPETITION.md) for 
 
 Implemented [Pedro Core 3.0.1 through Link](docs/AUTONOMOUS.md), v1 trajectory interchange, ideal and encoder/IMU localization, physical path overlays and two-run analysis. Verified the four original Java routines, including Relay, against virtual hardware. The Phoenix Force snapshot, Ivy, Zenith, Pinpoint and full team autonomous stack remain unverified or unsupported.
 
+### 05.5b · FIDELITY F1 — MATTER
+
+Implemented and numerically verified the [physical reference and calibration suite](docs/fidelity/MATTER.md) for BIOBUZZ 1.3.0. All four HIVE ends reproduced the necessary and preferred FIRST outcomes under the documented nominal inputs. F2 — FORM can use the versioned field, collision geometry and clock. Physical validation remains open for F5.
+
+### 05.5c · FIDELITY F2 — FORM
+
+Implemented [DAISY reconstruction and geometry checks](docs/fidelity/FORM.md) for the exact private F0 export. The derived package keeps the battery, corrects rear clearance, separates solids and joint frames, and supports inspection in Studio. F3 — ACTUATE can use the bind references. Cable routing, compliant contacts, stow, actual launch geometry and physical mass calibration remain open.
+
+### 05.5d · FIDELITY F3 — ACTUATE
+
+[DAISY mechanism simulation](docs/fidelity/ACTUATE.md) adds powered pickup, guided transfer, wheel energy exchange, physical extraction and mechanism feedback. F4 SYNC owns the Java device and timing bridge. F5 needs measured geometry, optical, current, feed and flight traces.
+
 ### Later work
 
 Validate against a physical field before extending moving structures, piece manipulation or match rules. Verify HIVE tipping, FLOWER entry and ownership independently. Benchmark JVM callback latency on student hardware and collect independent physical traces before expanding controller support. Prototype Road Runner with a separate pinned desktop worker, explicit time, its own frame adapter and the same physical regression cases. Keep external dependencies explicit and preserve state-only replay.

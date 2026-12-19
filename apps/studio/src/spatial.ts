@@ -3,6 +3,7 @@ import {
   identity,
   ids,
   pivot,
+  type RollerState,
   type JointState,
   type Frame,
   type Vector,
@@ -10,7 +11,8 @@ import {
   type RobotDefinition,
 } from '@twin/core'
 import { Box3, Euler, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three'
-import { objects, type Model } from './asset'
+import { formDigest, rotorBindings } from './daisy.ts'
+import { objects, type Model } from './asset.ts'
 
 export const renderPoint = ([x, y, z]: Vector) => new Vector3(x, z, -y)
 export const point = ({ x, y, z }: Vector3): Vector => [x, -z, y]
@@ -120,7 +122,33 @@ export function assemble(model: Model, d: RobotDefinition) {
   const index = new Map(links.map((j, i) => [j.id, i]))
   // Each node follows the nearest bound joint at or above it, or the chassis (-1).
   const carrier = new Map<string, number>()
-  const moved: { o: Object3D; own: number; above: number; rest: Matrix4; parent: Matrix4 }[] = []
+  const rotors = new Map<
+    string,
+    { shaft: 'wheel' | 'transfer'; sign: number; pre: Matrix4; post: Matrix4 }
+  >()
+  if (d.physics?.rollers && model.asset.id === formDigest) {
+    for (const { ids, center, shaft, sign } of rotorBindings)
+      for (const n of ids) {
+        const id = `n${n}`,
+          p = parts.get(id)
+        if (!p) continue
+        const pivot = renderPoint([...center])
+        rotors.set(id, {
+          shaft,
+          sign,
+          pre: new Matrix4().makeTranslation(pivot),
+          post: new Matrix4().makeTranslation(pivot.negate()).multiply(p.world),
+        })
+      }
+  }
+  const moved: {
+    id: string
+    o: Object3D
+    own: number
+    above: number
+    rest: Matrix4
+    parent: Matrix4
+  }[] = []
   const parents = new Map<string, string | null>()
   for (const n of model.asset.nodes) {
     parents.set(n.id, n.parent)
@@ -133,8 +161,9 @@ export function assemble(model: Model, d: RobotDefinition) {
     const p = parts.get(id)
     if (!p) continue
     const link = d.edits[id]?.link
-    if (link !== undefined) {
+    if (link !== undefined || rotors.has(id)) {
       moved.push({
+        id,
         o,
         own: carrier.get(id) ?? -1,
         above: carrier.get(parents.get(id) ?? '') ?? -1,
@@ -170,10 +199,13 @@ export function assemble(model: Model, d: RobotDefinition) {
   const unit = new Vector3(1, 1, 1)
   const still = new Matrix4()
   let last = ''
-  function pose(joints?: readonly JointState[]) {
+  const spinMatrix = new Matrix4()
+  function pose(joints?: readonly JointState[], initial = false, rollers?: RollerState) {
     if (!d.physics || !moved.length) return
-    const positions = links.map((j) => joints?.find((s) => s.id === j.id)?.position ?? 0)
-    const key = positions.join()
+    const positions = links.map(
+      (j) => joints?.find((s) => s.id === j.id)?.position ?? (initial ? j.initial : 0),
+    )
+    const key = [...positions, rollers?.wheel.angle, rollers?.transfer.angle].join()
     if (key === last) return
     last = key
     displacements(d.physics, positions).forEach((t, i) => {
@@ -184,10 +216,14 @@ export function assemble(model: Model, d: RobotDefinition) {
     for (const m of moved) {
       const above = shifts[m.above] ?? still
       place.copy(above).multiply(m.parent).invert()
-      m.o.matrix
-        .copy(place)
-        .multiply(shifts[m.own] ?? still)
-        .multiply(m.rest)
+      m.o.matrix.copy(place).multiply(shifts[m.own] ?? still)
+      const rotor = rotors.get(m.id)
+      if (rotor && rollers)
+        m.o.matrix
+          .multiply(rotor.pre)
+          .multiply(spinMatrix.makeRotationX(rotor.sign * rollers[rotor.shaft].angle))
+          .multiply(rotor.post)
+      else m.o.matrix.multiply(m.rest)
       m.o.matrixWorldNeedsUpdate = true
     }
   }
@@ -196,9 +232,14 @@ export function assemble(model: Model, d: RobotDefinition) {
     parts,
     box,
     byObject,
-    animate: (angles: readonly number[], joints?: readonly JointState[]) => {
+    animate: (
+      angles: readonly number[],
+      joints?: readonly JointState[],
+      initial = false,
+      rollers?: RollerState,
+    ) => {
       for (const spin of spins) spin(angles)
-      pose(joints)
+      pose(joints, initial, rollers)
     },
   }
 }

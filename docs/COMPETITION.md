@@ -1,6 +1,6 @@
 # Phase 05B · Single-robot competition practice
 
-TWIN is an independent practice tool. Its score covers the selected alliance's GARDEN and the modeled robot's LEAVE and PARK. A supported award means the simulation met the checks below. Only event officials can decide a competition score.
+TWIN is an independent practice tool. Its score covers the selected alliance's GARDEN, HIVE and FLOWER checks and the modeled robot's LEAVE and PARK. A supported award means the simulation met the checks below. Only event officials can decide a competition score.
 
 ![Relay after the fourth ball entered the red GARDEN](relay-practice.png)
 
@@ -8,7 +8,7 @@ TWIN is an independent practice tool. Its score covers the selected alliance's G
 
 1. Start `pnpm dev` with Node 24. Open **Build → Open Relay example** on the procedural chassis. With a CAD draft, save your work first and select **New**. Relay uses original procedural geometry, four drive motors and two servo links.
 2. Inspect **Physics → Piece transport**. Green shows the oriented intake box. Dashed paths lead to the storage slots. Gold indicates the outlet and launch direction. Choose **Next · Validate → Apply & simulate**.
-3. In **Practice**, select **Prepare trial**. This loads BIOBUZZ 1.2.0 in free mode with the red robot facing +Y at (1.34, −0.65) m. The trial moves one existing ball from the red GARDEN to (1.34, −0.17) m. It deliberately starts away from the wall and uses loose pieces only. It is a shooting drill, with no claim of legal match setup.
+3. In **Practice**, select **Prepare trial**. This loads BIOBUZZ 1.3.0 in free mode with the red robot facing +Y at (1.34, −0.65) m. The trial moves one existing ball from the red GARDEN to (1.34, −0.17) m. It deliberately starts away from the wall and uses loose pieces only. It is a shooting drill, with no claim of legal match setup.
 4. Select **Initialize match → Run & record**. Relay drives using virtual wheel powers. Its two gates receive normalized servo targets. It brakes before release. Watch the estimate update when the ball reaches the corner. Wait for completion for assessed points. At 2× playback an uninterrupted match takes about 79 wall seconds. Space pauses simulation time. R restarts the selected setup.
 5. In **Replay**, choose the launch or a GARDEN award. Select **garden-red-4** in the recorded body selector to see the piece and its physical state. **Export run** saves the clip. **Reset to free** returns to untimed driving. **Physics** lets you set the gate commands manually during free driving and TELEOP.
 
@@ -34,10 +34,11 @@ The [season manual index](https://ftc-resources.firstinspires.org/ftc/archive/20
 | LEAVE · partial | §§10.5 F, 10.5.4, 10.5.5 | +3 at AUTO end for a moved robot starting at the perimeter whose oriented chassis envelope clears every wall by over 1 mm. |
 | PARK · partial | §§10.5 F–G, 10.5.4, 10.5.5 | +5 independently at AUTO end and TELEOP end for a moved footprint overlapping its own loading zone, including partial overlap. A separating-axis test handles rotated footprints. Motion uses a 1 mm translation or 0.001 rad rotation threshold relative to spawn. Attachments, individual contact surfaces and robot legality are outside both robot checks. |
 | GARDEN · supported free spheres | §§10.5 E, 10.5.3, 10.5.5 | +1 per unique free POLLEN or NECTAR intersecting the selected alliance's GARDEN at rest at match end. Ball color and who moved it do not affect credit. The projected circle must reach the rectangle, including at corners. Initial pieces count. Earlier entries and exits affect only the live estimate. |
-| HIVE and FLOWER · unsupported | §§10.5.1–2 and [Game Rules TU13](https://ftc-resources.firstinspires.org/ftc/archive/2027/game/manual-11) G410, G417–418 | The HIVE stays fixed. Physical contact with a cage does not establish top entry, ownership, bonuses or a HIVE tip. No points are inferred from these contacts. |
+| HIVE · partial | §§10.5 A–C, 10.5.1, 10.5.5 and [G417](https://ftc-resources.firstinspires.org/ftc/archive/2027/game/manual-11) | +20 once at opposite damper contact after an observed release, upward mouth crossing and CELL or contents contact. Completion before TELEOP counts in AUTO. Interference or missing provenance requires review. At final rest each free piece with center in the raised CELL adds 2. |
+| FLOWER · partial | §§10.5 D, 10.5.2, 10.5.5 and [G410, G418](https://ftc-resources.firstinspires.org/ftc/archive/2027/game/manual-11) | A free ball must intersect the finite scoring cylinder at rest with evidence of setup or top entry. Lowest qualifying NECTAR gives its alliance +5. Highest qualifying NECTAR gives its alliance +2 per qualifying ball. Early entry flags review and still permits points. Missing entry evidence withholds the affected stack. |
 | Other exclusions | §10.5.5 and §11 | No human-player allowances, penalty or foul assessment, referee judgment, ranking points, other robots or opponent strategy. Staging NECTAR is manual practice setup. |
 
-The rest check requires 30 consecutive ticks below 0.01 m/s chassis speed, 0.01 rad/s yaw, 0.02 joint units/s and 0.02 m/s for free in-play balls. It ignores spin and balls below the floor. These thresholds are simulator choices. If needed, motion can settle for up to five additional simulated seconds with control disabled. Timeout leaves GARDEN unawarded and unresolved. Held pieces are excluded and flagged for review. The live estimate combines existing awards and current GARDEN occupancy. It makes no prediction of future robot points.
+The rest check requires 30 consecutive ticks below 0.01 m/s chassis speed, 0.01 rad/s yaw, 0.02 joint units/s, 0.02 rad/s on the selected HIVE and 0.02 m/s for free in-play balls. It ignores spin and balls below the floor. These thresholds are simulator choices. If needed, motion can settle for up to five additional simulated seconds with control disabled. Timeout leaves the final rest awards unassessed and unresolved. Held pieces are excluded and flagged for review. The live estimate combines existing awards and current GARDEN occupancy. It makes no prediction of future robot points.
 
 Events store integer ticks at 120 Hz, action, target, piece ID when relevant, alliance, ruleset, status and point delta. Period and transport observations carry zero points. Only supported awards change the total. Repeated samples at a boundary cannot add a second award. A local field with changed contents or ruleset receives no evaluator. The application never executes imported rules.
 
@@ -50,9 +51,9 @@ Events store integer ticks at 120 Hz, action, target, piece ID when relevant, al
 | POLLEN · am-5851 yellow | 0.07112 m | 0.055 lb | 0.02495 kg |
 | NECTAR · am-5852 red or blue | 0.09144 m | 0.091 lb | 0.04128 kg |
 
-These are nominal catalog values. No sample was weighed. Friction 0.48, restitution 0.28, linear damping 0.28 and angular damping 1.6 are estimated simulation inputs. The ball is a rigid homogeneous sphere. Gravity is 9.81 m/s². Rapier 0.21.0 uses CCD with up to four substeps. The simulation omits deformation, actual shell inertia, spin-dependent lift, calibrated drag, seam variation and detailed wheel or flywheel contact. Fast glancing shots, tiny gaps and extreme mass ratios still need independent validation. Shots can go over a wall. No out-of-bounds replacement or foul is inferred.
+These are nominal catalog values. Each tagged sphere uses thin-shell inertia, standard gravity, CCD, estimated Coulomb friction, support-dependent rolling resistance, angular damping and quadratic drag. Spin lift defaults to zero. See the [F1 parameter registry and verification report](fidelity/MATTER.md) for assumptions, uncertainties, tested impacts and calibration tasks. Shots can go over a wall. No out-of-bounds replacement or foul is inferred.
 
-Field JSON controls size, mass, friction and restitution. Changing the field disables bundled scoring. To try NECTAR with scoring enabled, open the field chooser, select a tray ID under **Move piece or stage NECTAR** and set both coordinates inside the field. The original tray occurrence is replaced once. Unstaged reserves and CELL contents remain visual. Existing setups without piece metadata still load as legacy props.
+Field JSON controls size, mass, friction and restitution. Changing the field disables bundled scoring. To try NECTAR with scoring enabled, open the field chooser, select a tray ID under **Move piece or stage NECTAR** and set both coordinates inside the field. The original tray occurrence is replaced once. Unstaged reserves remain visual. Initial CELL contents are dynamic in All staged. Existing setups without piece metadata still load as legacy props.
 
 ### Transport and calibration
 
@@ -64,7 +65,9 @@ Relay uses estimated 50 ms dwell, 320 ms transfer, 250 ms feed and a 2.5 m/s exi
 
 ![Playback at the release tick](relay-release.png)
 
-## Verification · December 18, 2026
+## Phase 05B baseline · December 18, 2026
+
+For the current field, see the [F1 verification results](fidelity/MATTER.md#reproduction-and-performance).
 
 The initial suite passed 105 tests. Phase 05A geometry, clearance, mirrored starts, local scenario, contact, reset, field swaps and sandbox checks remain in the suite. With the revised lighter ball, a 3 rad/s FLOWER arm pulled the bottom ball toward the robot and scattered an additional ball along the wall. Tests preserve the earlier 40 g case, check the new scattering trajectory and repeat the pull at 2 rad/s. These are modeled results.
 

@@ -1,5 +1,6 @@
 import { checkedTrace, type Trace, type TrackPoint } from './trajectory.ts'
 import { periods } from './competition.ts'
+import { rollerIds, rollerChannels } from './rollers.ts'
 import { actions } from './transport.ts'
 import { validateEnvironment, type Environment } from './field.ts'
 import { validateDefinition, type RobotDefinition } from './definition.ts'
@@ -236,6 +237,7 @@ export function parseRun(json: string): Run {
   const bodyIds = [
     'chassis',
     ...(entities?.map((o) => o.id) ?? []),
+    ...(run.environment?.field.rockers?.map((r) => r.id) ?? []),
     ...(p?.links.map((j) => j.id) ?? []),
   ]
   const pieces = new Set(entities?.filter((e) => 'piece' in e && e.piece).map((e) => e.id))
@@ -265,23 +267,44 @@ export function parseRun(json: string): Run {
         Number.isInteger(f.active) &&
         Number.isInteger(f.colliders),
     )
+    const r = f.rollers
+    if (r !== undefined || p.rollers !== undefined) {
+      valid(
+        p.rollers &&
+          r &&
+          typeof r.detected === 'boolean' &&
+          typeof r.jam === 'boolean' &&
+          rollerIds.every((k) =>
+            within(r.commands[k], rollerChannels[k][0], rollerChannels[k][1]),
+          ) &&
+          [r.wheel, r.transfer].every((a) =>
+            finite([a.angle, a.rate, a.ticks, a.ticksPerSecond, a.power], 5),
+          ) &&
+          within(r.gate, 0, 1) &&
+          within(r.hood, 0, p.rollers.hoodRange) &&
+          within(r.slide, 0, p.rollers.slideLimit) &&
+          within(r.analogTurns, 0, 1) &&
+          Number.isFinite(r.yawTicks),
+      )
+    }
+    const capacity = p.transport?.capacity ?? p.rollers?.capacity ?? 0
     const inv = f.inventory
     if (inv !== undefined) {
       valid(
-        p.transport &&
+        capacity &&
           inv &&
           [inv.collected, inv.launched, inv.placed].every(
             (n) => Number.isSafeInteger(n) && n >= 0,
           ) &&
           Array.isArray(inv.held) &&
-          inv.held.length <= p.transport.capacity &&
+          inv.held.length <= capacity &&
           new Set(inv.held.map((h) => h.id)).size === inv.held.length &&
           new Set(inv.held.map((h) => h.slot)).size === inv.held.length &&
           inv.held.every(
             (h) =>
               pieces.has(h.id) &&
               Number.isInteger(h.slot) &&
-              within(h.slot, 0, (p.transport?.capacity ?? 0) - 1) &&
+              within(h.slot, 0, capacity - 1) &&
               ['stored', 'transfer', 'feeding', 'blocked'].includes(h.phase),
           ) &&
           inv.held.length + inv.launched + inv.placed === inv.collected &&

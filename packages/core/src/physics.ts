@@ -11,6 +11,7 @@ import type { Vector } from './definition.ts'
 import type { RobotConfig } from './config.ts'
 import type { Pose } from './drive.ts'
 
+import { matter } from './matter.ts'
 import { FIELD, WALL_HEIGHT } from './constants.ts'
 export type Quaternion = [number, number, number, number]
 export type Shape = 'box' | 'sphere' | 'cylinder' | 'capsule'
@@ -33,7 +34,9 @@ export interface Prop extends Volume {
   mass: number
 }
 import { checkTransport, type Transport, type Inventory } from './transport.ts'
+import { checkRollers, type RollerFeed, type RollerState } from './rollers.ts'
 export interface PhysicsSpec {
+  rollers?: RollerFeed
   transport?: Transport
   version: 1
   center: Vector
@@ -71,8 +74,8 @@ export function prop(id: string, shape: Shape, x: number, y: number, fixed = fal
     size,
     mass: 0.65,
     fixed,
-    friction: 0.48,
-    restitution: shape === 'sphere' ? 0.28 : 0.04,
+    friction: matter.staticFriction.value,
+    restitution: shape === 'sphere' ? matter.restitution.value : matter.structureRestitution.value,
   }
 }
 export function defaults(c: RobotConfig): PhysicsSpec {
@@ -168,6 +171,7 @@ export function validatePhysics(p: PhysicsSpec) {
     'Limit colliders and field objects to 32 each',
   )
   checkMechanics(p, claim)
+  if (p.rollers !== undefined) checkRollers(p, p.rollers, claim)
   if (p.transport !== undefined) checkTransport(p.transport, p.links)
   for (const o of p.objects) {
     volume(o)
@@ -219,6 +223,7 @@ export interface Collision {
   started: boolean
 }
 export interface PhysicalState {
+  rollers?: RollerState
   inventory?: Inventory
   joints: JointState[]
   readings: Reading[]

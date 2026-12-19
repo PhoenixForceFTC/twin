@@ -1,5 +1,7 @@
 import {
   placed,
+  axisRotation,
+  matter,
   startPose,
   type Entity,
   type Environment,
@@ -12,6 +14,7 @@ import { SphereGeometry, BoxGeometry, CylinderGeometry, TorusGeometry } from 'th
 import { Assembly, floorMap } from './geometry'
 import { Body, Solid } from './PhysicalScene'
 import { red, blue } from './courses'
+import { season } from './biobuzz'
 import { useStudio } from './studio'
 import s from './Instruments.module.css'
 
@@ -77,7 +80,11 @@ function Markings({ env, entities }: { env: Environment; entities: Entity[] }) {
   return (
     <>
       {Array.from({ length: f.tiles - 1 }, (_, i) => {
-        const n = ((i + 1) * f.side) / f.tiles - half
+        const pitch =
+          f.id === 'ftc-biobuzz' && f.revision === season.revision
+            ? season.tilePitch.value
+            : f.side / f.tiles
+        const n = (i + 1 - f.tiles / 2) * pitch
         return (
           <group key={n}>
             <Line
@@ -168,6 +175,46 @@ export function Course({ env, preview = false }: { env: Environment; preview?: b
           </mesh>
         )),
       )}
+      {f.rockers?.map((r) => (
+        <Body
+          key={r.id}
+          id={r.id}
+          position={r.pivot}
+          rotation={axisRotation([1, 0, 0], r.initial)}
+          preview={preview}
+        >
+          {r.parts.map((v) => (
+            <Solid
+              key={v.id}
+              v={{
+                ...v,
+                shape: 'box',
+                friction: matter.panelFriction.value,
+                restitution: matter.panelRestitution.value,
+              }}
+              position={v.position}
+              color={v.color}
+              wire={wire}
+            />
+          ))}
+          {wire && (
+            <>
+              <Line
+                points={[
+                  [-0.28, 0, 0],
+                  [0.28, 0, 0],
+                ]}
+                color="#6bdcf1"
+              />
+              <mesh position={r.center}>
+                <sphereGeometry args={[0.016, 12, 8]} />
+                <meshBasicMaterial color="#ffd332" />
+              </mesh>
+            </>
+          )}
+          {marks && <Label at={[0, 0, 0.08]} text={r.id} />}
+        </Body>
+      ))}
       {entities
         .filter((e) => e.role !== 'retained')
         .map((e) =>
